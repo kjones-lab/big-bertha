@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v11-layitdown -->
+<!-- bertha-client: select-laydown-v12-handfit -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -74,6 +74,9 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 .card.joker .jk .word{font-size:11px; writing-mode:vertical-rl; position:absolute; right:3px; top:6px; letter-spacing:2px;}
 .card.joker .jk .jword{font-size:12px; white-space:nowrap;}
 .card.sel{outline:3px solid #00e0ff; outline-offset:1px; transform:translateY(-10px); box-shadow:0 0 0 2px #05303c, 0 0 14px 3px rgba(0,224,255,.85), 0 2px 5px rgba(0,0,0,.45);}
+/* a discard-pile face that cannot be taken right now renders dead:
+   greyed and dimmed (midrow pile only — never the readout or hand) */
+.card.deadcard{filter:grayscale(.9) brightness(.75); opacity:.72;}
 .selbadge{position:absolute; top:-9px; left:-9px; width:20px; height:20px; border-radius:50%; background:#00e0ff; color:#05303c; font-size:14px; font-weight:900; line-height:20px; text-align:center; border:2px solid #eafcff; box-shadow:0 2px 5px rgba(0,0,0,.55); z-index:5; pointer-events:none;}
 #selcount{display:none; justify-content:center; align-items:center; gap:10px; font-size:13px; font-weight:800; color:#00e0ff; letter-spacing:.4px; padding:3px 0 0;}
 #selcount.on{display:flex;}
@@ -110,7 +113,13 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 @keyframes thump{0%{transform:translateY(0)}25%{transform:translateY(7px) scale(.98)}50%{transform:translateY(0)}70%{transform:translateY(4px)}100%{transform:translateY(0)}}
 .seat .bubble{position:absolute; left:50%; bottom:calc(100% + 6px); transform:translateX(-50%); background:#fff8ec; color:var(--ink); font-size:12px; font-weight:700; padding:6px 10px; border-radius:12px; white-space:nowrap; box-shadow:0 4px 10px rgba(0,0,0,.4); z-index:30; display:none;}
 .seat .bubble::after{content:""; position:absolute; top:100%; left:50%; transform:translateX(-50%); border:6px solid transparent; border-top-color:#fff8ec;}
-#boardwrap{position:relative; flex:1; min-height:170px; margin:10px 0; background:rgba(24,14,7,.55); border:1px solid rgba(242,177,52,.25); border-radius:16px; padding:8px 6px; overflow-y:auto;}
+/* The board is the column's shock absorber: flex:1 with min-height:0 lets it
+   shrink to whatever space is left and scroll INTERNALLY (overflow-y:auto),
+   so the fixed rows below it — above all the player's hand — are never
+   pushed off the bottom of the screen. */
+#boardwrap{position:relative; flex:1; min-height:0; margin:6px 0; background:rgba(24,14,7,.55); border:1px solid rgba(242,177,52,.25); border-radius:16px; padding:6px; overflow-y:auto;}
+/* every fixed row keeps its natural height; only the board gives up space */
+#topbar,#contractLabel,#seats,#coach,#windowbar,#midrow,#actions,#selcount,#handwrap{flex:none;}
 #boardwrap .blabel{position:absolute; top:6px; right:10px; font-size:11px; letter-spacing:2px; opacity:.7; font-weight:800;}
 #board{display:grid; grid-template-columns:1fr 1fr; column-gap:8px; align-items:start;}
 .pilegroup{margin:2px 0; min-width:0;}
@@ -133,7 +142,7 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 #boardwrap .card.joker .jk .word{font-size:8px; right:1px; top:3px; letter-spacing:1px;}
 #boardwrap .lockbadge{font-size:8px; padding:1px 4px; top:-5px; right:-5px;}
 #boardwrap .movetag{font-size:8px; bottom:-5px; padding:0 4px;}
-#midrow{display:flex; align-items:flex-start; gap:14px; justify-content:center; margin:4px 0 2px;}
+#midrow{display:flex; align-items:flex-start; gap:14px; justify-content:center; margin:2px 0;}
 .stackcol{display:flex; flex-direction:column; align-items:center; gap:4px;}
 .stackcol .lab{font-size:11px; letter-spacing:2px; font-weight:800; opacity:.8;}
 #lastdisc{min-width:92px; background:rgba(0,0,0,.35); border:1px solid rgba(242,177,52,.3); border-radius:12px; padding:8px 10px; text-align:center;}
@@ -143,17 +152,19 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 #readyBtn{position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:20; font-size:22px; padding:18px 34px; border-radius:999px; background:linear-gradient(180deg,var(--gold),var(--gold2)); color:var(--ink); border:2px solid #7a5200; box-shadow:0 6px 0 #7a5200, 0 12px 26px rgba(0,0,0,.5); display:none;}
 #readyBtn.on{display:block; animation:pulse 1.6s infinite;}
 @keyframes pulse{0%,100%{transform:translate(-50%,-50%) scale(1)}50%{transform:translate(-50%,-50%) scale(1.05)}}
-#handwrap{margin-top:6px;}
+#handwrap{margin-top:6px; padding-bottom:calc(4px + env(safe-area-inset-bottom));}
 #hand{display:flex; gap:0; padding:16px 4px 8px; overflow-x:auto; min-height:104px; align-items:flex-end;}
 #hand .card{margin-left:-24px; cursor:pointer;}
 #hand .card:first-child{margin-left:0;}
 #hand.tworow{flex-direction:column; align-items:flex-start; padding-top:10px;}
 .handrow{display:flex; align-items:flex-end;}
 .handrow + .handrow{margin-top:8px;}
-/* a two-row hand needs ~84px more than a one-row hand; the board yields it
-   (its flex floor drops) so both hand rows stay on screen — the compact
-   board then scrolls internally only in this squeezed state. */
-.screen:has(#hand.tworow) #boardwrap{min-height:84px;}
+/* a two-row hand needs ~84px more than a one-row hand; the board has NO
+   floor at all (min-height:0 above), so it yields whatever the second row
+   needs and both hand rows stay on screen — the compact board then
+   scrolls internally in this squeezed state. (An earlier 84px floor for
+   this case still clipped the hand under real iPhone safe-area insets,
+   so it was removed — the hand always wins.) */
 #hand .card.dragging{opacity:.85; z-index:50; position:relative; box-shadow:0 10px 22px rgba(0,0,0,.6);}
 #actions{display:flex; flex-wrap:wrap; gap:8px; justify-content:center; padding:6px 0 2px;}
 #status{text-align:center; font-size:14px; min-height:42px; font-weight:600; padding:2px; margin-bottom:6px; flex:none;}
@@ -611,6 +622,18 @@ function cardText(c) {
   if (c.joker) return '🃏';
   return rankLabel(c.rank) + SUIT_GLYPH[c.suit];
 }
+/* DEADCARD-BEGIN — is the discard-pile face dead for the viewing player
+   right now? True while the knock window is open (the top card is the
+   contested discard — the window decides it, it is not a free take) and
+   on the viewer's own draw stage when mustDeck bars the pile (the
+   post-knock forced deck draw). Everything else renders full color.
+   Extracted by scripts/test-handfit.js */
+function bbDiscardDead(g, you) {
+  if (!g) return false;
+  if (g.phase === 'window') return true;
+  return g.phase === 'turn' && g.turn === you && g.stage === 'draw' && !!g.mustDeck;
+}
+/* DEADCARD-END */
 function cardColor(c) {
   if (!c) return 'var(--cream)';
   if (c.joker) return 'var(--gold)';
@@ -690,7 +713,7 @@ function renderGame() {
   $('deckcount').textContent = g.deckCount + ' cards';
   $('discardslot').innerHTML = '';
   if (g.phase === 'flip' && g.flipCard) $('discardslot').appendChild(cardEl(g.flipCard, { big: true }));
-  else if (g.discardTop) $('discardslot').appendChild(cardEl(g.discardTop, { big: true }));
+  else if (g.discardTop) { const dc = cardEl(g.discardTop, { big: true }); if (bbDiscardDead(g, view.you)) dc.classList.add('deadcard'); $('discardslot').appendChild(dc); }
   else { const ph = cardEl(null, { big: true }); ph.style.opacity = '.35'; $('discardslot').appendChild(ph); }
   $('lastdiscval').textContent = cardText(g.lastDiscard);
   $('lastdiscval').style.color = cardColor(g.lastDiscard);

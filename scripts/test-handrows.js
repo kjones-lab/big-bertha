@@ -184,7 +184,8 @@ check('two-row CSS exists (column hand + handrow strips)',
   html.includes('#hand.tworow{flex-direction:column;') && html.includes('.handrow{display:flex;'));
 check('drag records two-row mode at pointerdown', html.includes('twoRows: !!(view.game && view.game.myHand.length > 12)'));
 check('drag row pitch is 84px (76px card + 8px row gap)', html.includes('/ 84)'));
-check('board flex floor drops when the hand is two rows', html.includes('.screen:has(#hand.tworow) #boardwrap{min-height:84px;}'));
+check('board has NO min-height floor even with a two-row hand (hand always wins the space)',
+  !html.includes('#boardwrap{min-height:84px') && !html.includes('min-height:170px'));
 check('hand cards keep full size (54x76 vars unchanged)', html.includes('--cardw:54px; --cardh:76px;'));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL CHECKS PASSED');

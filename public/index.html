@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
+<!-- bertha-client: select-laydown-v2 -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -158,6 +159,12 @@ table.scores td.n, table.scores th.n{text-align:right;}
 #coach.on{display:block;}
 #coach b{color:#a8d4ff;}
 .groupchip{display:inline-flex; align-items:center; gap:6px; background:rgba(242,177,52,.18); border:1px solid var(--gold); border-radius:99px; padding:4px 10px; font-size:13px; margin:2px;}
+.arrangeopt{background:rgba(255,255,255,.5); border:2px solid rgba(36,23,8,.35); border-radius:12px; padding:10px 12px; margin:8px 0; cursor:pointer;}
+.arrangeopt:active{border-color:var(--gold2); background:rgba(255,255,255,.75);}
+.arrangegroup{display:flex; align-items:center; gap:3px; margin:5px 0; flex-wrap:wrap;}
+.arrangelab{font-size:10px; font-weight:800; letter-spacing:1px; background:#241708; color:var(--gold); border-radius:99px; padding:2px 7px; margin-right:5px;}
+.arrangecell{display:flex; flex-direction:column; align-items:center;}
+.jokercap{font-size:10px; font-weight:800; color:#7b2d8b; margin-top:2px; white-space:nowrap;}
 .roomcode{font-family:Georgia,serif; font-size:44px; letter-spacing:10px; text-align:center; color:var(--gold); font-weight:900;}
 .lobbyseat{display:flex; align-items:center; justify-content:space-between; background:rgba(0,0,0,.3); border:1px solid rgba(242,177,52,.25); border-radius:12px; padding:10px 12px; margin:6px 0;}
 a{color:var(--gold);}
@@ -326,15 +333,9 @@ a{color:var(--gold);}
 <div class="overlay" id="ovlRules">
   <div class="modal"><h2>📖 Bertha Rule Book</h2><div id="rulesBody"></div><button class="btn gold big" id="btnCloseRules">CLOSE</button></div>
 </div>
-<div class="overlay" id="ovlGroups">
-  <div class="modal"><h2 id="groupsTitle">Lay down</h2><div id="groupsBody"></div>
-    <div id="pendingGroups"></div>
-    <div style="display:flex; gap:8px; flex-wrap:wrap;">
-      <button class="btn" id="btnAddGroup">Add selected as group</button>
-      <button class="btn gold" id="btnDoLaydown">LAY DOWN</button>
-      <button class="btn" id="btnCancelGroups">Cancel</button>
-    </div>
-    <div class="muted" id="groupsHint"></div>
+<div class="overlay" id="ovlArrange">
+  <div class="modal"><h2 id="arrangeTitle">Lay down</h2><div id="arrangeBody"></div>
+    <button class="btn big" id="btnCloseArrange">Close</button>
   </div>
 </div>
 <div class="overlay" id="ovlPlays">
@@ -349,7 +350,7 @@ const RANK_LABEL = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
 const rankLabel = r => RANK_LABEL[r] || String(r);
 const QUICK_PICKS = ["Nice knock!","That was MY card!","Too freaking bad","Sucks to suck","Bold move. Dumb, but bold.","Enjoy that penalty card.","Are you kidding me?!","Oh, come ON!","I'm not mad. I'm just disappointed.","Rigged. Absolutely rigged.","I hate it here.","Good game."];
 let ws = null, acct = null, view = null, recordsMode = 'single';
-let selected = new Set(), pendingGroups = [], mutedSeats = new Set();
+let selected = new Set(), mutedSeats = new Set();
 let lastKnocks = '', windowAnim = null, deferredInstall = null;
 let prevPhase = '';
 
@@ -662,7 +663,7 @@ function statusMsg(g, me) {
     if (g.turn !== view.you) return name(g.turn) + (g.seats[g.turn].isBot || !g.seats[g.turn].connected ? ' is thinking…' : ' is playing…');
     if (g.stage === 'draw') return 'Your turn — draw a card.';
     if (me.down) return 'You are DOWN. Play up to ' + g.playsLeft + ' card(s) on piles, then discard.';
-    return 'Your turn — lay down if you can, then discard.';
+    return 'Your turn — tap cards to pick your laydown, then tap LAY DOWN. Or just discard.';
   }
   if (g.phase === 'roundEnd') return 'Round over!';
   if (g.phase === 'gameEnd') return 'Game over!';
@@ -688,7 +689,7 @@ function renderActions(g, me) {
       if (g.flipAvailable) A.appendChild(btn('Take the flip card ' + cardText(g.flipAvailable), () => send({ t: 'act', a: 'draw', source: 'flip' })));
       else if (g.discardTop && !g.mustDeck) A.appendChild(btn('Take discard ' + cardText(g.discardTop), () => send({ t: 'act', a: 'draw', source: 'discard' })));
     } else if (g.stage === 'act') {
-      if (!me.down && !g.laidThisTurn) A.appendChild(btn('LAY DOWN…', openGroups, 'gold'));
+      if (!me.down && !g.laidThisTurn) A.appendChild(btn('LAY DOWN', onLayDownTap, 'gold'));
       if (me.down && g.playsLeft > 0) {
         const hint = document.createElement('span'); hint.className = 'muted'; hint.style.alignSelf = 'center';
         hint.textContent = 'Tap one card, then PLAY ON A PILE (' + g.playsLeft + ' left)';
@@ -762,43 +763,163 @@ function renderPlays(m) {
 }
 $('btnCancelPlays').onclick = () => $('ovlPlays').classList.remove('on');
 
-/* ================= LAYDOWN BUILDER ================= */
-function openGroups() {
-  pendingGroups = [];
-  $('groupsTitle').textContent = 'Lay down — ' + view.game.contract;
-  renderPendingGroups();
-  $('ovlGroups').classList.add('on');
+/* ================= LAYDOWN: SELECT-THEN-ARRANGE =================
+   One selection model for the whole action phase: tapping a hand card
+   toggles it in `selected` (a drag still rearranges instead). LAY DOWN
+   treats the whole selection as the proposed laydown cards; DISCARD uses
+   the selection only when exactly one card is picked; PLAY ON A PILE
+   (once down) likewise uses the single picked card. */
+/* ARRANGEMENTS-BEGIN — pure arrangement logic, extracted by scripts/test-arrangements.js */
+function bbSetAssign(cards) {
+  if (cards.length !== 3) return null;
+  const nats = cards.filter(c => !c.joker);
+  if (!nats.length) return null;
+  const rank = nats[0].rank;
+  if (!nats.every(c => c.rank === rank)) return null;
+  return cards.map(c => ({ id: c.id, as: rank }));
 }
-function renderPendingGroups() {
-  const g = view.game;
-  const need = CONTRACT_TYPES[g.round - 1];
-  $('groupsHint').textContent = 'Select ' + need.map(t => t === 'set' ? '3 cards (a set)' : '4 cards (a run)').join(' + ') + ' in your hand, add each group, then LAY DOWN. Groups are exactly 3 / exactly 4 — no more, no less.';
-  $('groupsBody').innerHTML = '<p>Cards selected in your hand: <b>' + selected.size + '</b></p>';
-  $('pendingGroups').innerHTML = pendingGroups.map((gr, i) =>
-    '<span class="groupchip">' + gr.type.toUpperCase() + ': ' + gr.cardIds.map(id => { const c = g.myHand.find(x => x.id === id); return c ? cardText(c) : '?'; }).join(' ') +
-    ' <button class="btn small danger" onclick="removeGroup(' + i + ')">✕</button></span>').join('');
-  $('btnDoLaydown').disabled = pendingGroups.length !== need.length;
+function bbBacktrack(nats, options, lo, hi) {
+  const used = new Set(), map = new Map();
+  function bt(i) {
+    if (i === nats.length) return true;
+    for (const v of options[i]) {
+      if (v < lo || v > hi || used.has(v)) continue;
+      used.add(v); map.set(nats[i].id, v);
+      if (bt(i + 1)) return true;
+      used.delete(v); map.delete(nats[i].id);
+    }
+    return false;
+  }
+  return bt(0) ? map : null;
 }
-window.removeGroup = i => { pendingGroups.splice(i, 1); renderPendingGroups(); };
-$('btnAddGroup').onclick = () => {
+function bbRunAssigns(cards) {
+  if (cards.length !== 4) return [];
+  const nats = cards.filter(c => !c.joker);
+  if (!nats.length) return [];
+  const suit = nats[0].suit;
+  if (!nats.every(c => c.suit === suit)) return [];
+  const options = nats.map(c => (c.rank === 1 ? [1, 14] : [c.rank]));
+  const out = [];
+  for (let lo = 1; lo <= 11; lo++) {
+    const hi = lo + 3;
+    const map = bbBacktrack(nats, options, lo, hi);
+    if (!map) continue;
+    const taken = new Set(map.values());
+    const free = [];
+    for (let v = lo; v <= hi; v++) if (!taken.has(v)) free.push(v);
+    const assign = [];
+    for (const c of cards) {
+      if (c.joker) assign.push({ id: c.id, as: free.shift() });
+      else assign.push({ id: c.id, as: map.get(c.id) });
+    }
+    assign.sort((a, b) => a.as - b.as);
+    out.push(assign);
+  }
+  return out;
+}
+function bbFaceKey(c, type) {
+  if (c.joker) return 'J';
+  // a set's identity is rank only (suit is irrelevant); a run's includes suit
+  return type === 'set' ? 'N' + c.rank : c.rank + c.suit;
+}
+function bbGroupKey(type, cards, assign) {
+  const byId = new Map(cards.map(c => [c.id, c]));
+  return type + '|' + assign.map(a => bbFaceKey(byId.get(a.id), type) + ':' + a.as).sort().join(',');
+}
+/* All distinct ways to arrange `cards` into the contract `types`
+   (e.g. ['set','set']). Distinct = by card faces + joker assignments,
+   ignoring group order and which physical copy of a duplicate is used,
+   so six 10s yields exactly ONE arrangement: two sets of 3.
+   Returns [{groups:[{type, cardIds, assign, suit}]}]. */
+function bbArrangements(cards, types) {
+  const total = types.reduce((n, t) => n + (t === 'set' ? 3 : 4), 0);
+  if (cards.length !== total) return [];
+  const results = [], seen = new Set();
+  function combos(arr, k, start, cur, out) {
+    if (cur.length === k) { out.push(cur.slice()); return; }
+    for (let i = start; i < arr.length; i++) { cur.push(arr[i]); combos(arr, k, i + 1, cur, out); cur.pop(); }
+  }
+  function search(idx, remaining, groups) {
+    if (results.length >= 40) return;
+    if (idx === types.length) {
+      const key = groups.map(g => g.key).sort().join('||');
+      if (!seen.has(key)) {
+        seen.add(key);
+        results.push({ groups: groups.map(g => ({ type: g.type, cardIds: g.cardIds, assign: g.assign, suit: g.suit })) });
+      }
+      return;
+    }
+    const type = types[idx], size = type === 'set' ? 3 : 4;
+    const cand = []; combos(remaining, size, 0, [], cand);
+    for (const comboCards of cand) {
+      const assigns = type === 'set'
+        ? (bbSetAssign(comboCards) ? [bbSetAssign(comboCards)] : [])
+        : bbRunAssigns(comboCards);
+      for (const assign of assigns) {
+        const rest = remaining.filter(c => !comboCards.includes(c));
+        const nat = comboCards.find(c => !c.joker);
+        groups.push({ type, cardIds: comboCards.map(c => c.id), assign, suit: type === 'run' && nat ? nat.suit : undefined, key: bbGroupKey(type, comboCards, assign) });
+        search(idx + 1, rest, groups);
+        groups.pop();
+      }
+    }
+  }
+  search(0, cards.slice(), []);
+  return results;
+}
+/* ARRANGEMENTS-END */
+function onLayDownTap() {
   const g = view.game;
   const cards = g.myHand.filter(c => selected.has(c.id));
-  if (cards.length !== 3 && cards.length !== 4) { alert('Select exactly 3 cards for a set or 4 for a run.'); return; }
-  const nats = cards.filter(c => !c.joker);
-  const type = cards.length === 3 ? 'set' : 'run';
-  if (type === 'set' && nats.length && !nats.every(c => c.rank === nats[0].rank)) { alert('A set is 3 cards of the same rank (jokers wild).'); return; }
-  if (type === 'run' && nats.length && !nats.every(c => c.suit === nats[0].suit)) { alert('A run is 4 cards of the SAME suit in sequence (jokers wild).'); return; }
-  pendingGroups.push({ type, cardIds: cards.map(c => c.id) });
-  cards.forEach(c => selected.delete(c.id));
-  renderPendingGroups();
-  renderGame();
-};
-$('btnDoLaydown').onclick = () => {
-  send({ t: 'act', a: 'laydown', groups: pendingGroups });
-  pendingGroups = [];
-  $('ovlGroups').classList.remove('on');
-};
-$('btnCancelGroups').onclick = () => { pendingGroups = []; $('ovlGroups').classList.remove('on'); };
+  $('arrangeTitle').textContent = 'Lay down — ' + g.contract;
+  const body = $('arrangeBody');
+  body.innerHTML = '';
+  if (!cards.length) {
+    body.innerHTML = '<p>Tap the cards in your hand that you want to lay down first, then tap LAY DOWN.</p>';
+    $('ovlArrange').classList.add('on');
+    return;
+  }
+  const options = bbArrangements(cards, CONTRACT_TYPES[g.round - 1]);
+  if (!options.length) {
+    // selection is deliberately kept so the player can adjust and retry
+    body.innerHTML = '<p>Those cards don\'t make ' + esc(g.contract) + '.</p><p>Close this, adjust your selected cards, and try again.</p>';
+    $('ovlArrange').classList.add('on');
+    return;
+  }
+  const intro = document.createElement('p');
+  intro.textContent = options.length === 1 ? 'Here is how those cards lay down:' : 'Those cards can lay down ' + options.length + ' ways. Tap the one you want:';
+  body.appendChild(intro);
+  const byId = new Map(g.myHand.map(c => [c.id, c]));
+  options.forEach(opt => {
+    const wrap = document.createElement('div');
+    wrap.className = 'arrangeopt';
+    opt.groups.forEach(gr => {
+      const row = document.createElement('div'); row.className = 'arrangegroup';
+      const lab = document.createElement('span'); lab.className = 'arrangelab'; lab.textContent = gr.type === 'set' ? 'SET' : 'RUN';
+      row.appendChild(lab);
+      gr.assign.forEach(a => {
+        const c = byId.get(a.id);
+        const cell = document.createElement('div'); cell.className = 'arrangecell';
+        cell.appendChild(cardEl(c, { mini: true }));
+        if (c.joker) {
+          const cap = document.createElement('div'); cap.className = 'jokercap';
+          cap.textContent = '= ' + rankLabel(a.as === 14 ? 1 : a.as) + (gr.type === 'run' ? SUIT_GLYPH[gr.suit] : '');
+          cell.appendChild(cap);
+        }
+        row.appendChild(cell);
+      });
+      wrap.appendChild(row);
+    });
+    wrap.onclick = () => {
+      send({ t: 'act', a: 'laydown', groups: opt.groups.map(gr => ({ type: gr.type, cardIds: gr.cardIds, assign: gr.assign })) });
+      selected.clear();
+      $('ovlArrange').classList.remove('on');
+    };
+    body.appendChild(wrap);
+  });
+  $('ovlArrange').classList.add('on');
+}
+$('btnCloseArrange').onclick = () => $('ovlArrange').classList.remove('on');
 
 /* ================= OVERLAYS ================= */
 $('btnGameMenu').onclick = () => { $('btnMenuRulebook').style.display = view.mode === 'tutorial' ? 'block' : 'none'; $('ovlMenu').classList.add('on'); };

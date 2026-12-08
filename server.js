@@ -144,6 +144,45 @@ function assignBacktrack(nats, options, lo, hi) {
 }
 function groupAssignment(cards, type) { return type === 'set' ? setAssignment(cards) : runAssignment(cards); }
 
+/* Validate a client-chosen assignment ([{id, as}]) for a group. The human
+   player picks the arrangement, so a run joker may legitimately represent a
+   different slot than the default (lowest-window) assignment. Returns the
+   normalized assignment or null if it is not a legal one for these cards. */
+function validateAssign(cards, type, assign) {
+  if (!Array.isArray(assign) || assign.length !== cards.length) return null;
+  const nats = cards.filter(c => !c.joker);
+  if (!nats.length) return null;
+  const byId = new Map(cards.map(c => [c.id, c]));
+  const seenIds = new Set();
+  const out = [];
+  for (const a of assign) {
+    if (!a || !byId.has(a.id) || seenIds.has(a.id) || !Number.isInteger(a.as)) return null;
+    seenIds.add(a.id);
+    out.push({ id: a.id, as: a.as });
+  }
+  if (type === 'set') {
+    const rank = nats[0].rank;
+    if (!nats.every(c => c.rank === rank)) return null;
+    if (!out.every(a => a.as === rank)) return null;
+    return out;
+  }
+  // run: naturals one suit; slots distinct, contiguous lo..lo+3 within 1..14;
+  // every natural must sit on its own rank (ace may sit at 1 or 14)
+  const suit = nats[0].suit;
+  if (!nats.every(c => c.suit === suit)) return null;
+  const vals = out.map(a => a.as);
+  if (new Set(vals).size !== vals.length) return null;
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi - lo !== 3 || lo < 1 || hi > 14) return null;
+  for (const a of out) {
+    const c = byId.get(a.id);
+    if (c.joker) continue;
+    if (!(a.as === c.rank || (c.rank === 1 && a.as === 14))) return null;
+  }
+  out.sort((x, y) => x.as - y.as);
+  return out;
+}
+
 /* Find all ways to satisfy the contract from a hand (for AI + tutorial hints).
    Returns list of groupings; each grouping = [{type, cards:[card], assign:[{id,as}]}]. */
 function findGroupings(hand, contract) {
@@ -213,7 +252,9 @@ function validateGrouping(hand, contract, groups) {
       if (!c) return null;
       used.add(id); cards.push(c);
     }
-    const assign = groupAssignment(cards, g.type);
+    // a human may submit their chosen assignment (which joker is which card);
+    // if present it must itself be legal — never silently fall back
+    const assign = g.assign ? validateAssign(cards, g.type, g.assign) : groupAssignment(cards, g.type);
     if (!assign) return null;
     out.push({ type: g.type, cards, assign });
   }

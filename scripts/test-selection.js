@@ -49,9 +49,11 @@ check('2-card discard refusal names both cards',
   msg2 === 'You have 2 cards selected: 9♦ and Joker. Discard needs exactly one — tap a selected card to unselect it.',
   msg2);
 
-/* 2. Empty selection keeps the plain message. */
-check('0-card discard refusal is the plain prompt',
-  bbDiscardRefusal([]) === 'Select a card to discard first.');
+/* 2. Empty selection gets its own honest message (selection was lost),
+      distinct from the too-many-cards case. */
+check('0-card discard refusal says the selection was lost',
+  bbDiscardRefusal([]) === 'No card is selected — the game lost track of your selection. Tap the card you want to discard, then tap DISCARD.',
+  bbDiscardRefusal([]));
 
 /* 3. Three selected cards are all named. */
 const msg3 = bbDiscardRefusal([aceS, nineD, joker]);
@@ -72,7 +74,11 @@ function makeEl() {
     style: {},
     textContent: '',
     innerHTML: '',
+    listeners: {},
     appendChild(ch) { this.children.push(ch); return ch; },
+    addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
+    setPointerCapture() {},
+    dispatch(ev, e) { (this.listeners[ev] || []).forEach(f => f(e)); },
   };
   Object.defineProperty(el, 'className', {
     get() { return [...classes].join(' '); },
@@ -115,8 +121,69 @@ check('.selbadge style exists', /\.selbadge\{/.test(html));
 check('selcount label element exists in the game screen', html.includes('id="selcount"'));
 check('selcount is driven from renderActions', html.includes("bbSelCountLabel(selected.size)"));
 check('old uninformative discard alert is gone', !html.includes('Select exactly one card to discard.'));
-check('client marker bumped', html.includes('bertha-client: select-laydown-v3-selvis'));
-check('service-worker cache bumped to bertha-shell-v4', sw.includes("const CACHE = 'bertha-shell-v4';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v5-selvis'));
+check('service-worker cache bumped to bertha-shell-v6', sw.includes("const CACHE = 'bertha-shell-v6';"));
+
+/* ---- self-heal + gesture hardening (source assertions) ---- */
+const pruneCount = html.split('selected.forEach(id => { if (!ids.has(id)) selected.delete(id); });').length - 1;
+check('selection prune exists in BOTH renderHand and the discard self-heal', pruneCount === 2, 'count=' + pruneCount);
+const disRegion = html.slice(html.indexOf("const dis = btn('DISCARD'"), html.indexOf("const dis = btn('DISCARD'") + 1200);
+check('discard handler re-renders and re-checks before refusing',
+  disRegion.includes('renderGame();') && disRegion.includes('bbDiscardRefusal'));
+check('discard button disables itself after a successful send', disRegion.includes('dis.disabled = true'));
+check('pointercancel resets the gesture state', html.includes("addEventListener('pointercancel'"));
+
+/* ---- gesture simulation: the tap/drag discrimination ----
+   Extracts the REAL attachCardGestures and drives it with synthetic
+   pointer events against the shim. The reported failure mode: a phone
+   tap with slight finger drift was classified as a drag (old 9px
+   threshold), so taps never toggled and the selection could never be
+   brought back to exactly 1. */
+const gb = html.indexOf('let dragInfo = null;');
+const ge = html.indexOf('function statusMsg');
+if (gb < 0 || ge < 0) { console.error('FAIL: gesture source not found'); process.exit(1); }
+const gSelected = new Set();
+const gSend = [];
+const gHand = [{ id: 1, rank: 9, suit: 'd' }, { id: 2, rank: 5, suit: 's' }, { id: 3, rank: 7, suit: 'c' }];
+const gView = { game: { myHand: gHand } };
+const { attachCardGestures } = new Function('selected', 'renderGame', 'maybeAskPlays', 'view', 'send',
+  html.slice(gb, ge) + '\nreturn { attachCardGestures };')(gSelected, () => {}, () => {}, gView, o => gSend.push(o));
+
+function tap(el, x0, x1) {
+  el.dispatch('pointerdown', { clientX: x0, pointerId: 1 });
+  if (x1 !== x0) el.dispatch('pointermove', { clientX: x1, pointerId: 1 });
+  el.dispatch('pointerup', { clientX: x1, pointerId: 1 });
+}
+
+/* 8. A tap with 12px of finger jitter must SELECT the card. (With the
+      old 9px threshold this was a "drag" and nothing was selected.) */
+let el9 = makeEl(); attachCardGestures(el9, gHand[0]);
+tap(el9, 100, 112);
+check('jitter tap (12px) selects exactly one card — discard gate passes',
+  gSelected.size === 1 && gSelected.has(1) && gSend.length === 0,
+  'size=' + gSelected.size);
+
+/* 9. A second jitter tap on the same card DESELECTS it — the set can
+      always be brought back down. */
+el9 = makeEl(); attachCardGestures(el9, gHand[0]);
+tap(el9, 200, 189);
+check('second jitter tap deselects the card', gSelected.size === 0, 'size=' + gSelected.size);
+
+/* 10. A decisive drag still rearranges and does NOT toggle. */
+const elDrag = makeEl(); attachCardGestures(elDrag, gHand[0]);
+tap(elDrag, 100, 165);
+check('decisive drag (65px) reorders via sort, selection untouched',
+  gSelected.size === 0 && gSend.length === 1 && gSend[0].a === 'sort',
+  JSON.stringify(gSend));
+
+/* 11. The ✕ Clear escape hatch: present in the selcount row, wired to
+       empty the selection in one tap. */
+check('Clear control lives in the selection-count row',
+  html.indexOf('id="selcount"') > -1 &&
+  html.indexOf('id="selcount"') < html.indexOf('id="btnClearSel"') &&
+  html.indexOf('id="btnClearSel"') < html.indexOf('id="handwrap"'));
+check('Clear control empties the selection and re-renders',
+  html.includes("$('btnClearSel').onclick = () => { selected.clear(); renderGame(); };"));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL CHECKS PASSED');
 process.exit(failures ? 1 : 0);

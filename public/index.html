@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v3-selvis -->
+<!-- bertha-client: select-laydown-v5-selvis -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -74,8 +74,9 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 .card.joker .jk .word{font-size:11px; writing-mode:vertical-rl; position:absolute; right:3px; top:6px; letter-spacing:2px;}
 .card.sel{outline:3px solid #00e0ff; outline-offset:1px; transform:translateY(-10px); box-shadow:0 0 0 2px #05303c, 0 0 14px 3px rgba(0,224,255,.85), 0 2px 5px rgba(0,0,0,.45);}
 .selbadge{position:absolute; top:-9px; left:-9px; width:20px; height:20px; border-radius:50%; background:#00e0ff; color:#05303c; font-size:14px; font-weight:900; line-height:20px; text-align:center; border:2px solid #eafcff; box-shadow:0 2px 5px rgba(0,0,0,.55); z-index:5; pointer-events:none;}
-#selcount{display:none; text-align:center; font-size:13px; font-weight:800; color:#00e0ff; letter-spacing:.4px; padding:3px 0 0;}
-#selcount.on{display:block;}
+#selcount{display:none; justify-content:center; align-items:center; gap:10px; font-size:13px; font-weight:800; color:#00e0ff; letter-spacing:.4px; padding:3px 0 0;}
+#selcount.on{display:flex;}
+#btnClearSel{background:rgba(0,224,255,.14); border:1px solid #00e0ff; color:#00e0ff; font-size:13px; font-weight:800; padding:4px 13px; border-radius:999px;}
 .card.lockedj{transform:rotate(180deg);}
 .lockbadge{position:absolute; top:-7px; right:-7px; background:var(--red); color:#fff; font-size:10px; font-weight:800; border-radius:999px; padding:2px 6px; box-shadow:0 2px 4px rgba(0,0,0,.5); z-index:3;}
 .movetag{position:absolute; bottom:-7px; left:50%; transform:translateX(-50%); background:#241708; color:var(--gold); font-size:9px; padding:1px 5px; border-radius:99px; white-space:nowrap;}
@@ -264,7 +265,7 @@ a{color:var(--gold);}
     <div id="lastdisc"><div class="lab">LAST DISCARDED</div><div class="val" id="lastdiscval">—</div></div>
   </div>
   <div id="actions"></div>
-  <div id="selcount"></div>
+  <div id="selcount"><span id="selcountTxt"></span><button id="btnClearSel" type="button">✕ Clear</button></div>
   <div id="handwrap"><div id="hand"></div></div>
 </div>
 <button id="knockBtn">KNOCK</button>
@@ -534,7 +535,7 @@ function bbJoinNames(names) {
   return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
 }
 function bbDiscardRefusal(cards) {
-  if (!cards.length) return 'Select a card to discard first.';
+  if (!cards.length) return 'No card is selected — the game lost track of your selection. Tap the card you want to discard, then tap DISCARD.';
   return 'You have ' + cards.length + ' cards selected: ' + bbJoinNames(cards.map(bbCardName)) + '. Discard needs exactly one — tap a selected card to unselect it.';
 }
 function bbSelCountLabel(n) {
@@ -669,7 +670,16 @@ function attachCardGestures(el, card) {
   el.addEventListener('pointermove', e => {
     if (!dragInfo || dragInfo.id !== card.id) return;
     const dx = e.clientX - dragInfo.x;
-    if (Math.abs(dx) > 9) { dragInfo.moved = true; el.classList.add('dragging'); el.style.transform = 'translateX(' + dx + 'px)'; }
+    // 16px of grace: ordinary phone taps drift. Below this a press is a
+    // TAP (toggle); only a decisive move becomes a drag-to-rearrange.
+    if (Math.abs(dx) > 16) { dragInfo.moved = true; el.classList.add('dragging'); el.style.transform = 'translateX(' + dx + 'px)'; }
+  });
+  el.addEventListener('pointercancel', () => {
+    // iOS WKWebView fires this when a gesture is interrupted (scroll
+    // takeover, system gesture). Without this, a stale dragInfo could
+    // complete against a rebuilt element on a later pointerup.
+    if (dragInfo && dragInfo.id === card.id) dragInfo = null;
+    el.classList.remove('dragging'); el.style.transform = '';
   });
   el.addEventListener('pointerup', e => {
     if (!dragInfo || dragInfo.id !== card.id) return;
@@ -725,7 +735,7 @@ function renderActions(g, me) {
   const scEl = $('selcount');
   if (scEl) {
     const inAction = g.phase === 'turn' && g.turn === view.you && g.stage === 'act';
-    if (inAction && selected.size > 0) { scEl.textContent = '✓ ' + bbSelCountLabel(selected.size); scEl.classList.add('on'); }
+    if (inAction && selected.size > 0) { $('selcountTxt').textContent = '✓ ' + bbSelCountLabel(selected.size); scEl.classList.add('on'); }
     else scEl.classList.remove('on');
   }
   const A = $('actions'); A.innerHTML = '';
@@ -749,9 +759,18 @@ function renderActions(g, me) {
         if (selected.size === 1) A.appendChild(btn('PLAY ON A PILE…', () => { const id = [...selected][0]; send({ t: 'act', a: 'playsFor', cardId: id }); }, 'gold'));
       }
       const dis = btn('DISCARD', () => {
-        if (selected.size !== 1) { alert(bbDiscardRefusal(g.myHand.filter(c => selected.has(c.id)))); return; }
+        if (selected.size !== 1) {
+          // Self-heal: re-sync the selection against the current hand
+          // (same prune renderHand does), re-render, and re-check once —
+          // a stale or lost selection recovers instead of dead-ending.
+          const ids = new Set(g.myHand.map(c => c.id));
+          selected.forEach(id => { if (!ids.has(id)) selected.delete(id); });
+          renderGame();
+          if (selected.size !== 1) { alert(bbDiscardRefusal(g.myHand.filter(c => selected.has(c.id)))); return; }
+        }
         send({ t: 'act', a: 'discard', cardId: [...selected][0] });
         selected.clear();
+        dis.disabled = true; // a fast second tap must not re-enter before the next state push
       }, 'danger');
       A.appendChild(dis);
       A.appendChild(btn('Sort: Rank', () => sortHand('rank')));
@@ -776,6 +795,7 @@ function sortHand(by) {
   renderGame();
 }
 $('readyBtn').onclick = () => send({ t: 'ready' });
+$('btnClearSel').onclick = () => { selected.clear(); renderGame(); };
 $('knockBtn').onclick = () => {
   const g = view.game;
   if (g.phase === 'flip') send({ t: 'knock' });

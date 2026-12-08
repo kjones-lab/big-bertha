@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v6-resilience -->
+<!-- bertha-client: select-laydown-v7-shakebake -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -41,7 +41,7 @@ button:disabled{opacity:.45; cursor:default;}
 input[type=text]{font-family:inherit; font-size:17px; padding:12px; border-radius:10px; border:2px solid #2c1c0d; background:#fff8ec; color:var(--ink); width:100%;}
 h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spacing:2px; margin:10px 0 2px; color:var(--gold); text-shadow:0 3px 0 #7a5200, 0 6px 14px rgba(0,0,0,.5); text-align:center;}
 .sub{text-align:center; opacity:.85; font-style:italic; margin-bottom:14px;}
-.screen{position:absolute; inset:0; display:none; flex-direction:column; padding:calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom)); overflow-y:auto;}
+.screen{position:absolute; inset:0; display:none; flex-direction:column; padding:calc(62px + env(safe-area-inset-top, 0px)) 12px calc(10px + env(safe-area-inset-bottom)); overflow-y:auto;}
 .screen.on{display:flex;}
 .center-col{max-width:430px; width:100%; margin:auto;}
 .panel{background:rgba(30,19,10,.72); border:1px solid rgba(242,177,52,.35); border-radius:16px; padding:16px; margin:10px 0; box-shadow:0 6px 18px rgba(0,0,0,.35);}
@@ -126,7 +126,7 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 #hand .card:first-child{margin-left:0;}
 #hand .card.dragging{opacity:.85; z-index:50; position:relative; box-shadow:0 10px 22px rgba(0,0,0,.6);}
 #actions{display:flex; flex-wrap:wrap; gap:8px; justify-content:center; padding:6px 0 2px;}
-#status{text-align:center; font-size:14px; min-height:20px; font-weight:600; padding:2px;}
+#status{text-align:center; font-size:14px; min-height:42px; font-weight:600; padding:2px; margin-bottom:6px; flex:none;}
 #knockBtn{position:fixed; right:calc(16px + env(safe-area-inset-right)); bottom:calc(118px + env(safe-area-inset-bottom)); width:104px; height:104px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #ff6b6b, var(--red) 60%, #8f0a20); color:#fff; font-size:21px; font-weight:900; letter-spacing:1px; border:4px solid #ffb3ba; box-shadow:0 8px 22px rgba(0,0,0,.55); z-index:60; display:none;}
 #knockBtn.on{display:block; animation:kpulse 1s infinite;}
 @keyframes kpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}

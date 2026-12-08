@@ -166,8 +166,8 @@ check('rejoin still sends the restored state view after authed',
   serverSrc.includes("send(ws, { t: 'state', view: viewFor(room, idx) });"));
 
 /* ================= versions + syntax ================= */
-check('client marker bumped', html.includes('bertha-client: select-laydown-v6-resilience'));
-check('service-worker cache bumped to bertha-shell-v7', sw.includes("const CACHE = 'bertha-shell-v7';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v7-shakebake'));
+check('service-worker cache bumped to bertha-shell-v8', sw.includes("const CACHE = 'bertha-shell-v8';"));
 {
   const blocks = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   let parseOk = blocks.length > 0;

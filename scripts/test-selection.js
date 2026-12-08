@@ -121,8 +121,8 @@ check('.selbadge style exists', /\.selbadge\{/.test(html));
 check('selcount label element exists in the game screen', html.includes('id="selcount"'));
 check('selcount is driven from renderActions', html.includes("bbSelCountLabel(selected.size)"));
 check('old uninformative discard alert is gone', !html.includes('Select exactly one card to discard.'));
-check('client marker bumped', html.includes('bertha-client: select-laydown-v8-takenby'));
-check('service-worker cache bumped to bertha-shell-v9', sw.includes("const CACHE = 'bertha-shell-v9';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v9-compactboard'));
+check('service-worker cache bumped to bertha-shell-v10', sw.includes("const CACHE = 'bertha-shell-v10';"));
 
 /* ---- self-heal + gesture hardening (source assertions) ---- */
 const pruneCount = html.split('selected.forEach(id => { if (!ids.has(id)) selected.delete(id); });').length - 1;
@@ -184,6 +184,63 @@ check('Clear control lives in the selection-count row',
   html.indexOf('id="btnClearSel"') < html.indexOf('id="handwrap"'));
 check('Clear control empties the selection and re-renders',
   html.includes("$('btnClearSel').onclick = () => { selected.clear(); renderGame(); };"));
+
+/* ---- SUITSEQ: Sort-by-Suit alternates colors (H, C, D, S base) ----
+   Extracts the REAL bbSuitSequence/bbSuitOrderFor from the page and
+   drives them, then replays sortHand's suit comparator over full hands. */
+const sb = html.indexOf('/* SUITSEQ-BEGIN');
+const se = html.indexOf('/* SUITSEQ-END */');
+if (sb < 0 || se < 0) { console.error('FAIL: SUITSEQ markers not found in index.html'); process.exit(1); }
+const { bbSuitSequence, bbSuitOrderFor } = new Function(
+  html.slice(sb, se) + '\nreturn { bbSuitSequence, bbSuitOrderFor };')();
+const seqEq = (suits, want) => JSON.stringify(bbSuitSequence(suits)) === JSON.stringify(want);
+
+check('suit sequence: all four suits = H,C,D,S', seqEq(['s', 'h', 'd', 'c'], ['h', 'c', 'd', 's']), bbSuitSequence(['s', 'h', 'd', 'c']).join(','));
+check('suit sequence: H/D/S hand = H,S,D (black splits the reds)', seqEq(['h', 'd', 's'], ['h', 's', 'd']), bbSuitSequence(['h', 'd', 's']).join(','));
+check('suit sequence: H/D only = H,D (alternation impossible, base order)', seqEq(['d', 'h'], ['h', 'd']));
+check('suit sequence: C/S only = C,S (both black, base order)', seqEq(['s', 'c'], ['c', 's']));
+check('suit sequence: D/S = D,S and C/D = C,D', seqEq(['s', 'd'], ['d', 's']) && seqEq(['d', 'c'], ['c', 'd']));
+check('suit sequence: single suit passes through', seqEq(['d'], ['d']) && seqEq([], []));
+
+/* Full-hand replay of the sortHand 'suit' comparator: jokers last, then
+   the alternating suit order, ranks ascending inside each suit. */
+function suitSort(hand) {
+  const order = bbSuitOrderFor(hand);
+  return hand.slice().sort((a, b) => {
+    if (a.joker || b.joker) return a.joker ? 1 : -1;
+    return order[a.suit] - order[b.suit] || a.rank - b.rank;
+  });
+}
+const C = (rank, suit) => ({ rank, suit, joker: false });
+const JK = () => ({ rank: 0, suit: 'j', joker: true });
+const sortedSuits = h => suitSort(h).map(c => c.joker ? 'J' : c.suit + c.rank).join(' ');
+const handAll = [C(9, 's'), C(3, 'd'), JK(), C(12, 'h'), C(2, 'c'), C(5, 'h'), C(7, 's'), C(4, 'd'), C(11, 'c'), C(1, 'd')];
+check('full hand sorts H,C,D,S with ranks ascending and joker last',
+  sortedSuits(handAll) === 'h5 h12 c2 c11 d1 d3 d4 s7 s9 J', sortedSuits(handAll));
+const handHDS = [C(8, 'd'), C(2, 's'), C(6, 'h'), C(4, 'd'), C(10, 's'), JK()];
+check('H/D/S hand sorts H,S,D (no red-red adjacency)',
+  sortedSuits(handHDS) === 'h6 s2 s10 d4 d8 J', sortedSuits(handHDS));
+const handCS = [C(9, 's'), C(3, 'c'), C(13, 's'), C(5, 'c')];
+check('C/S-only hand sorts C then S, ranks ascending',
+  sortedSuits(handCS) === 'c3 c5 s9 s13', sortedSuits(handCS));
+
+/* Source assertions: sortHand routes 'suit' through the alternation and
+   leaves the 'rank' comparator (fixed table tiebreak) untouched. */
+const shRegion = html.slice(html.indexOf('function sortHand'), html.indexOf('function sortHand') + 700);
+check("sortHand uses bbSuitOrderFor for Sort: Suit", shRegion.includes("by === 'suit' ? bbSuitOrderFor(hand)"));
+check("sortHand keeps the fixed table for Sort: Rank", shRegion.includes("if (by === 'rank') return a.rank - b.rank || suitOrder[a.suit] - suitOrder[b.suit];"));
+
+/* ---- compact board (source assertions; geometry is verified live) ---- */
+check('board cards are compact (33x46 vs 54x76 hand cards)',
+  html.includes('#boardwrap .card{width:33px; height:46px;'));
+check('board lays owner groups out in two columns',
+  html.includes('#board{display:grid; grid-template-columns:1fr 1fr;'));
+check('board piles fan tighter than hand cards (runs -22.5px, sets -23px)',
+  html.includes('.pile .card{margin-left:-22.5px;}') && html.includes('.pile.set .card{margin-left:-23px;}'));
+check('renderBoard tags piles with their type for the set fan',
+  html.includes("pile.className = 'pile ' + p.type;"));
+check('hand/deck/discard card sizes untouched',
+  html.includes('--cardw:54px; --cardh:76px; --bigw:76px; --bigh:106px;'));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL CHECKS PASSED');
 process.exit(failures ? 1 : 0);

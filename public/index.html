@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v8-takenby -->
+<!-- bertha-client: select-laydown-v9-compactboard -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -102,15 +102,29 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 @keyframes thump{0%{transform:translateY(0)}25%{transform:translateY(7px) scale(.98)}50%{transform:translateY(0)}70%{transform:translateY(4px)}100%{transform:translateY(0)}}
 .seat .bubble{position:absolute; left:50%; bottom:calc(100% + 6px); transform:translateX(-50%); background:#fff8ec; color:var(--ink); font-size:12px; font-weight:700; padding:6px 10px; border-radius:12px; white-space:nowrap; box-shadow:0 4px 10px rgba(0,0,0,.4); z-index:30; display:none;}
 .seat .bubble::after{content:""; position:absolute; top:100%; left:50%; transform:translateX(-50%); border:6px solid transparent; border-top-color:#fff8ec;}
-#boardwrap{position:relative; flex:1; min-height:170px; margin:10px 0; background:rgba(24,14,7,.55); border:1px solid rgba(242,177,52,.25); border-radius:16px; padding:10px; overflow-y:auto;}
-#boardwrap .blabel{font-size:11px; letter-spacing:2px; opacity:.7; font-weight:800;}
-.pilegroup{margin:8px 0;}
-.pilegroup .owner{font-size:12px; font-weight:800; color:var(--gold); margin-bottom:4px;}
-.piles{display:flex; gap:14px; flex-wrap:wrap;}
-.pile{display:flex; position:relative; padding:4px 2px;}
-.pile .card{margin-left:-30px;}
+#boardwrap{position:relative; flex:1; min-height:170px; margin:10px 0; background:rgba(24,14,7,.55); border:1px solid rgba(242,177,52,.25); border-radius:16px; padding:8px 6px; overflow-y:auto;}
+#boardwrap .blabel{position:absolute; top:6px; right:10px; font-size:11px; letter-spacing:2px; opacity:.7; font-weight:800;}
+#board{display:grid; grid-template-columns:1fr 1fr; column-gap:8px; align-items:start;}
+.pilegroup{margin:2px 0; min-width:0;}
+.pilegroup .owner{font-size:12px; font-weight:800; color:var(--gold); margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.piles{display:flex; gap:6px; flex-wrap:wrap;}
+.pile{display:flex; position:relative; padding:2px 0;}
+.pile .card{margin-left:-22.5px;}
+.pile.set .card{margin-left:-23px;}
 .pile .card:first-child{margin-left:0;}
 .pile.sel{outline:2px dashed var(--gold); border-radius:10px;}
+/* compact board cards (~61% of hand size) so the whole board fits without scrolling */
+#boardwrap .card{width:33px; height:46px; border-radius:5px;}
+#boardwrap .card .tl{font-size:11px; top:2px; left:3px;}
+#boardwrap .card .tl .su{font-size:9px;}
+#boardwrap .card .pip{font-size:19px;}
+#boardwrap .card .br{font-size:11px; bottom:2px; right:3px;}
+#boardwrap .card.joker{border-width:1px; box-shadow:0 0 0 1px rgba(255,215,0,.65), 0 0 9px 2px rgba(255,200,40,.7), 0 2px 4px rgba(0,0,0,.45);}
+#boardwrap .card.joker .jk .face{font-size:16px;}
+#boardwrap .card.joker .jk div:nth-child(2){font-size:7px !important; letter-spacing:.5px;}
+#boardwrap .card.joker .jk .word{font-size:8px; right:1px; top:3px; letter-spacing:1px;}
+#boardwrap .lockbadge{font-size:8px; padding:1px 4px; top:-5px; right:-5px;}
+#boardwrap .movetag{font-size:8px; bottom:-5px; padding:0 4px;}
 #midrow{display:flex; align-items:flex-start; gap:14px; justify-content:center; margin:4px 0 2px;}
 .stackcol{display:flex; flex-direction:column; align-items:center; gap:4px;}
 .stackcol .lab{font-size:11px; letter-spacing:2px; font-weight:800; opacity:.8;}
@@ -643,7 +657,7 @@ function renderGame() {
       grp.innerHTML = '<div class="owner">' + esc(g.seats[ownerIdx].name) + '</div>';
       const row = document.createElement('div'); row.className = 'piles';
       byOwner[ownerIdx].forEach(p => {
-        const pile = document.createElement('div'); pile.className = 'pile';
+        const pile = document.createElement('div'); pile.className = 'pile ' + p.type;
         p.entries.forEach(e => {
           const wrap = document.createElement('span'); wrap.style.position = 'relative'; wrap.style.display = 'inline-block';
           const cel = cardEl({ rank: e.rank, suit: e.suit, joker: e.joker, id: 0 }, { locked: e.joker && e.locked, moves: e.joker && p.type === 'run' && !e.locked && e.moves > 0 ? '↻ ' + e.moves + '/3' : '' });
@@ -847,13 +861,40 @@ function renderActions(g, me) {
     A.appendChild(btn('↩ UNDO (tutorial only)', () => send({ t: 'undo' })));
   }
 }
+/* SUITSEQ-BEGIN — alternating-color suit order for Sort: Suit, extracted by scripts/test-selection.js */
+function bbSuitSequence(present) {
+  // Base priority: Hearts, Clubs, Diamonds, Spades. Interleave red and black
+  // suits alternately, starting with the highest-priority suit present, so no
+  // two same-color suits sit side by side while an opposite-color suit remains;
+  // leftover same-color suits append at the end in base order.
+  const base = ['h', 'c', 'd', 's'];
+  const isRed = s => s === 'h' || s === 'd';
+  const remaining = base.filter(s => present.includes(s));
+  const seq = [];
+  if (remaining.length) seq.push(remaining.shift());
+  while (remaining.length) {
+    const wantRed = !isRed(seq[seq.length - 1]);
+    let idx = remaining.findIndex(s => isRed(s) === wantRed);
+    if (idx < 0) idx = 0;
+    seq.push(remaining.splice(idx, 1)[0]);
+  }
+  return seq;
+}
+function bbSuitOrderFor(hand) {
+  const present = [...new Set(hand.filter(c => !c.joker).map(c => c.suit))];
+  const order = { j: 99 };
+  bbSuitSequence(present).forEach((s, i) => { order[s] = i; });
+  return order;
+}
+/* SUITSEQ-END */
 function sortHand(by) {
   const hand = view.game.myHand.slice();
   const suitOrder = { s: 0, h: 1, d: 2, c: 3, j: 4 };
+  const altSuitOrder = by === 'suit' ? bbSuitOrderFor(hand) : null;
   hand.sort((a, b) => {
     if (a.joker || b.joker) return a.joker ? 1 : -1;
     if (by === 'rank') return a.rank - b.rank || suitOrder[a.suit] - suitOrder[b.suit];
-    return suitOrder[a.suit] - suitOrder[b.suit] || a.rank - b.rank;
+    return altSuitOrder[a.suit] - altSuitOrder[b.suit] || a.rank - b.rank;
   });
   view.game.myHand = hand;
   send({ t: 'act', a: 'sort', order: hand.map(c => c.id) });

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v2 -->
+<!-- bertha-client: select-laydown-v3-selvis -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -72,7 +72,10 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 .card.joker .jk{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; font-weight:900; letter-spacing:1px;}
 .card.joker .jk .face{font-size:26px;}
 .card.joker .jk .word{font-size:11px; writing-mode:vertical-rl; position:absolute; right:3px; top:6px; letter-spacing:2px;}
-.card.sel{outline:3px solid var(--gold); outline-offset:1px; transform:translateY(-10px);}
+.card.sel{outline:3px solid #00e0ff; outline-offset:1px; transform:translateY(-10px); box-shadow:0 0 0 2px #05303c, 0 0 14px 3px rgba(0,224,255,.85), 0 2px 5px rgba(0,0,0,.45);}
+.selbadge{position:absolute; top:-9px; left:-9px; width:20px; height:20px; border-radius:50%; background:#00e0ff; color:#05303c; font-size:14px; font-weight:900; line-height:20px; text-align:center; border:2px solid #eafcff; box-shadow:0 2px 5px rgba(0,0,0,.55); z-index:5; pointer-events:none;}
+#selcount{display:none; text-align:center; font-size:13px; font-weight:800; color:#00e0ff; letter-spacing:.4px; padding:3px 0 0;}
+#selcount.on{display:block;}
 .card.lockedj{transform:rotate(180deg);}
 .lockbadge{position:absolute; top:-7px; right:-7px; background:var(--red); color:#fff; font-size:10px; font-weight:800; border-radius:999px; padding:2px 6px; box-shadow:0 2px 4px rgba(0,0,0,.5); z-index:3;}
 .movetag{position:absolute; bottom:-7px; left:50%; transform:translateX(-50%); background:#241708; color:var(--gold); font-size:9px; padding:1px 5px; border-radius:99px; white-space:nowrap;}
@@ -261,6 +264,7 @@ a{color:var(--gold);}
     <div id="lastdisc"><div class="lab">LAST DISCARDED</div><div class="val" id="lastdiscval">—</div></div>
   </div>
   <div id="actions"></div>
+  <div id="selcount"></div>
   <div id="handwrap"><div id="hand"></div></div>
 </div>
 <button id="knockBtn">KNOCK</button>
@@ -493,7 +497,13 @@ function cardEl(c, opts = {}) {
     const g = SUIT_GLYPH[c.suit], r = rankLabel(c.rank);
     d.innerHTML = '<div class="tl">' + r + '<span class="su">' + g + '</span></div><div class="pip">' + g + '</div><div class="br">' + r + '</div>';
   }
-  if (opts.sel) d.classList.add('sel');
+  if (opts.sel) {
+    d.classList.add('sel');
+    const sb = document.createElement('div');
+    sb.className = 'selbadge';
+    sb.textContent = '✓';
+    d.appendChild(sb);
+  }
   if (opts.locked) {
     d.classList.add('lockedj');
     const b = document.createElement('div'); b.className = 'lockbadge'; b.textContent = '🔒 LOCKED'; d.appendChild(b);
@@ -512,6 +522,25 @@ function cardColor(c) {
   if (c.joker) return 'var(--gold)';
   return (c.suit === 'h' || c.suit === 'd') ? '#ff9aa8' : 'var(--cream)';
 }
+/* SELMSG-BEGIN — plain-text selection naming, extracted by scripts/test-selection.js */
+function bbCardName(c) {
+  if (!c) return '?';
+  if (c.joker) return 'Joker';
+  return rankLabel(c.rank) + SUIT_GLYPH[c.suit];
+}
+function bbJoinNames(names) {
+  if (names.length <= 1) return names.join('');
+  if (names.length === 2) return names[0] + ' and ' + names[1];
+  return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+}
+function bbDiscardRefusal(cards) {
+  if (!cards.length) return 'Select a card to discard first.';
+  return 'You have ' + cards.length + ' cards selected: ' + bbJoinNames(cards.map(bbCardName)) + '. Discard needs exactly one — tap a selected card to unselect it.';
+}
+function bbSelCountLabel(n) {
+  return n === 1 ? '1 card selected' : n + ' cards selected';
+}
+/* SELMSG-END */
 function render() {
   if (!view) return;
   if (view.phase === 'lobby') { renderLobby(); return; }
@@ -693,6 +722,12 @@ function statusMsg(g, me) {
 function btn(label, fn, cls) { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.innerHTML = label; b.onclick = fn; return b; }
 function renderActions(g, me) {
   $('status').textContent = statusMsg(g, me);
+  const scEl = $('selcount');
+  if (scEl) {
+    const inAction = g.phase === 'turn' && g.turn === view.you && g.stage === 'act';
+    if (inAction && selected.size > 0) { scEl.textContent = '✓ ' + bbSelCountLabel(selected.size); scEl.classList.add('on'); }
+    else scEl.classList.remove('on');
+  }
   const A = $('actions'); A.innerHTML = '';
   $('readyBtn').classList.toggle('on', g.phase === 'arrange' && !me.ready);
   if (g.phase === 'arrange') {
@@ -714,7 +749,7 @@ function renderActions(g, me) {
         if (selected.size === 1) A.appendChild(btn('PLAY ON A PILE…', () => { const id = [...selected][0]; send({ t: 'act', a: 'playsFor', cardId: id }); }, 'gold'));
       }
       const dis = btn('DISCARD', () => {
-        if (selected.size !== 1) { alert('Select exactly one card to discard.'); return; }
+        if (selected.size !== 1) { alert(bbDiscardRefusal(g.myHand.filter(c => selected.has(c.id)))); return; }
         send({ t: 'act', a: 'discard', cardId: [...selected][0] });
         selected.clear();
       }, 'danger');

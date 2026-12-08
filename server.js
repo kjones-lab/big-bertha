@@ -51,7 +51,13 @@ function accountByToken(token) {
   const u = store.tokens[token];
   return u ? store.accounts[u] : null;
 }
-function publicStats(acct) { return { username: acct.username, screenName: acct.screenName, rank: acct.rank, stats: acct.stats }; }
+function publicStats(acct) { return { username: acct.username, screenName: acct.screenName, rank: acct.rank, stats: acct.stats, isAdmin: isAdmin(acct) }; }
+
+/* Admin gate: an account is admin iff its generated username exactly matches
+   the ADMIN_USERNAME env var. Until that var is set, NO account is admin and
+   the admin features are dormant. */
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME || '';
+function isAdmin(acct) { return !!ADMIN_USERNAME && !!acct && acct.username === ADMIN_USERNAME; }
 
 /* ---------------- Cards & rules engine ---------------- */
 const SUITS = ['s', 'h', 'd', 'c']; // spades hearts diamonds clubs
@@ -1160,6 +1166,16 @@ function handleMsg(conn, m) {
     return;
   }
   if (m.t === 'records') { send(ws, { t: 'records', acct: publicStats(acct) }); return; }
+  if (m.t === 'adminUsers') {
+    // server-enforced: non-admin accounts are rejected here, not just in the UI.
+    // Only username + screen name + rank are ever exposed — never tokens.
+    if (!isAdmin(acct)) { send(ws, { t: 'error', msg: 'Admin only.' }); return; }
+    const users = Object.values(store.accounts)
+      .map(a => ({ username: a.username, screenName: a.screenName, rank: a.rank }))
+      .sort((a, b) => a.screenName.localeCompare(b.screenName));
+    send(ws, { t: 'adminUsers', total: users.length, users });
+    return;
+  }
   if (m.t === 'transferCreate') {
     const code = genUsername() + genUsername().slice(0, 2);
     store.transferCodes[code] = { username: acct.username, expires: Date.now() + 1000 * 60 * 60 * 24 };

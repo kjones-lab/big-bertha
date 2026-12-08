@@ -197,6 +197,7 @@ a{color:var(--gold);}
     <button class="btn big" id="btnTutorial">🎓 TUTORIAL</button>
     <button class="btn big" id="btnRecords">📊 RECORDS</button>
     <button class="btn big" id="btnRulesMenu">📖 RULES</button>
+    <button class="btn big" id="btnAdminUsers" style="display:none;">👥 ACTIVE USERS</button>
     <div id="installhint"></div>
     <div class="muted" style="text-align:center; margin-top:10px;">Your player ID lives on the Records page. It keeps your records &amp; rank.</div>
   </div>
@@ -333,6 +334,9 @@ a{color:var(--gold);}
 <div class="overlay" id="ovlRules">
   <div class="modal"><h2>📖 Bertha Rule Book</h2><div id="rulesBody"></div><button class="btn gold big" id="btnCloseRules">CLOSE</button></div>
 </div>
+<div class="overlay" id="ovlAdmin">
+  <div class="modal"><h2>👥 Active Users</h2><div id="adminBody"></div><button class="btn gold big" id="btnCloseAdmin">CLOSE</button></div>
+</div>
 <div class="overlay" id="ovlArrange">
   <div class="modal"><h2 id="arrangeTitle">Lay down</h2><div id="arrangeBody"></div>
     <button class="btn big" id="btnCloseArrange">Close</button>
@@ -380,12 +384,14 @@ function handle(m) {
     localStorage.setItem('bertha_token', m.token);
     $('chipName').textContent = acct.screenName;
     $('chipRank').textContent = 'RANK ' + acct.rank;
+    refreshAdminBtn();
     if (m.claimed) { err('recError', ''); alert('Account claimed! Your records and rank are now on this device.'); }
     if (!view || !view.inGame && view.phase !== 'lobby') show('scr-menu');
     if ($('scr-records').classList.contains('on')) renderRecords();
   }
   if (m.t === 'error') { err('menuError', m.msg); err('recError', m.msg); setTimeout(() => { err('menuError', ''); }, 5000); }
-  if (m.t === 'records') { acct = m.acct; renderRecords(); }
+  if (m.t === 'records') { acct = m.acct; refreshAdminBtn(); renderRecords(); }
+  if (m.t === 'adminUsers') { renderAdminUsers(m); }
   if (m.t === 'transferCode') { $('transferOut').textContent = m.code; }
   if (m.t === 'leftRoom') { view = null; show('scr-menu'); }
   if (m.t === 'notice') { alert(m.msg); }
@@ -410,6 +416,17 @@ $('btnJoin').onclick = () => { const code = $('joinCode').value.trim().toUpperCa
 $('btnTutorial').onclick = () => send({ t: 'startTutorial' });
 $('btnRulesMenu').onclick = () => openRules();
 $('btnRecords').onclick = () => { send({ t: 'records' }); show('scr-records'); };
+/* ---------------- admin (server-gated; button is only a shortcut) ---------------- */
+function refreshAdminBtn() { $('btnAdminUsers').style.display = acct && acct.isAdmin ? 'block' : 'none'; }
+$('btnAdminUsers').onclick = () => send({ t: 'adminUsers' });
+$('btnCloseAdmin').onclick = () => $('ovlAdmin').classList.remove('on');
+function renderAdminUsers(m) {
+  let html = '<p><b>' + m.total + '</b> registered account' + (m.total === 1 ? '' : 's') + '.</p>';
+  html += '<table class="scores"><tr><th>Screen name</th><th>Username</th><th class="n">Rank</th></tr>' +
+    m.users.map(u => '<tr><td>' + esc(u.screenName) + '</td><td>' + esc(u.username) + '</td><td class="n">' + u.rank + '</td></tr>').join('') + '</table>';
+  $('adminBody').innerHTML = html;
+  $('ovlAdmin').classList.add('on');
+}
 $('btnRecordsBack').onclick = () => show('scr-menu');
 $('tabSingle').onclick = () => { recordsMode = 'single'; renderRecords(); };
 $('tabMulti').onclick = () => { recordsMode = 'multi'; renderRecords(); };

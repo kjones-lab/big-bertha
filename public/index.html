@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v9-compactboard -->
+<!-- bertha-client: select-laydown-v10-handrows -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -139,6 +139,13 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 #hand{display:flex; gap:0; padding:16px 4px 8px; overflow-x:auto; min-height:104px; align-items:flex-end;}
 #hand .card{margin-left:-24px; cursor:pointer;}
 #hand .card:first-child{margin-left:0;}
+#hand.tworow{flex-direction:column; align-items:flex-start; padding-top:10px;}
+.handrow{display:flex; align-items:flex-end;}
+.handrow + .handrow{margin-top:8px;}
+/* a two-row hand needs ~84px more than a one-row hand; the board yields it
+   (its flex floor drops) so both hand rows stay on screen — the compact
+   board then scrolls internally only in this squeezed state. */
+.screen:has(#hand.tworow) #boardwrap{min-height:84px;}
 #hand .card.dragging{opacity:.85; z-index:50; position:relative; box-shadow:0 10px 22px rgba(0,0,0,.6);}
 #actions{display:flex; flex-wrap:wrap; gap:8px; justify-content:center; padding:6px 0 2px;}
 #status{text-align:center; font-size:14px; min-height:42px; font-weight:600; padding:2px; margin-bottom:6px; flex:none;}
@@ -734,24 +741,43 @@ function renderHand(g) {
   hand.innerHTML = '';
   const ids = new Set(g.myHand.map(c => c.id));
   selected.forEach(id => { if (!ids.has(id)) selected.delete(id); });
-  g.myHand.forEach(c => {
+  const mk = c => {
     const el = cardEl(c, { sel: selected.has(c.id) });
     attachCardGestures(el, c);
-    hand.appendChild(el);
-  });
+    return el;
+  };
+  if (g.myHand.length > 12) {
+    // two rows past 12 cards: first ceil(n/2) on top, the rest below,
+    // reading order preserved (top row first, left to right).
+    hand.classList.add('tworow');
+    const split = Math.ceil(g.myHand.length / 2);
+    [g.myHand.slice(0, split), g.myHand.slice(split)].forEach(part => {
+      const row = document.createElement('div'); row.className = 'handrow';
+      part.forEach(c => row.appendChild(mk(c)));
+      hand.appendChild(row);
+    });
+  } else {
+    hand.classList.remove('tworow');
+    g.myHand.forEach(c => hand.appendChild(mk(c)));
+  }
 }
 let dragInfo = null;
 function attachCardGestures(el, card) {
   el.addEventListener('pointerdown', e => {
-    dragInfo = { id: card.id, x: e.clientX, el, moved: false };
+    dragInfo = { id: card.id, x: e.clientX, y: e.clientY, el, moved: false, twoRows: !!(view.game && view.game.myHand.length > 12) };
     el.setPointerCapture(e.pointerId);
   });
   el.addEventListener('pointermove', e => {
     if (!dragInfo || dragInfo.id !== card.id) return;
     const dx = e.clientX - dragInfo.x;
+    const dy = dragInfo.twoRows && e.clientY !== undefined && dragInfo.y !== undefined ? e.clientY - dragInfo.y : 0;
     // 16px of grace: ordinary phone taps drift. Below this a press is a
     // TAP (toggle); only a decisive move becomes a drag-to-rearrange.
-    if (Math.abs(dx) > 16) { dragInfo.moved = true; el.classList.add('dragging'); el.style.transform = 'translateX(' + dx + 'px)'; }
+    // In two-row mode a decisive VERTICAL move is also a drag (row change).
+    if (Math.abs(dx) > 16 || Math.abs(dy) > 16) {
+      dragInfo.moved = true; el.classList.add('dragging');
+      el.style.transform = dragInfo.twoRows ? 'translate(' + dx + 'px,' + dy + 'px)' : 'translateX(' + dx + 'px)';
+    }
   });
   el.addEventListener('pointercancel', () => {
     // iOS WKWebView fires this when a gesture is interrupted (scroll
@@ -774,7 +800,24 @@ function attachCardGestures(el, card) {
     // reorder: step ≈ card overlap pitch (30px)
     const hand = view.game.myHand;
     const from = hand.findIndex(c => c.id === card.id);
-    const to = Math.max(0, Math.min(hand.length - 1, from + Math.round(dx / 30)));
+    let to = from + Math.round(dx / 30);
+    if (dragInfo.twoRows && e.clientY !== undefined && dragInfo.y !== undefined) {
+      // two-row geometry: a vertical drag of ~one row pitch (card 76px +
+      // 8px row gap = 84px) moves the card to the other row at the same
+      // column (clamped to that row's length); dx still shifts the column.
+      const rowShift = Math.round((e.clientY - dragInfo.y) / 84);
+      if (rowShift) {
+        const topLen = Math.ceil(hand.length / 2);
+        const fromRow = from < topLen ? 0 : 1;
+        const toRow = Math.max(0, Math.min(1, fromRow + rowShift));
+        if (toRow !== fromRow) {
+          const col = (fromRow === 0 ? from : from - topLen) + Math.round(dx / 30);
+          const rowLen = toRow === 0 ? topLen : hand.length - topLen;
+          to = (toRow === 0 ? 0 : topLen) + Math.max(0, Math.min(rowLen - 1, col));
+        }
+      }
+    }
+    to = Math.max(0, Math.min(hand.length - 1, to));
     if (to !== from) {
       const order = hand.map(c => c.id);
       order.splice(from, 1); order.splice(to, 0, card.id);

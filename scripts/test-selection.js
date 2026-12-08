@@ -121,8 +121,8 @@ check('.selbadge style exists', /\.selbadge\{/.test(html));
 check('selcount label element exists in the game screen', html.includes('id="selcount"'));
 check('selcount is driven from renderActions', html.includes("bbSelCountLabel(selected.size)"));
 check('old uninformative discard alert is gone', !html.includes('Select exactly one card to discard.'));
-check('client marker bumped', html.includes('bertha-client: select-laydown-v9-compactboard'));
-check('service-worker cache bumped to bertha-shell-v10', sw.includes("const CACHE = 'bertha-shell-v10';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v10-handrows'));
+check('service-worker cache bumped to bertha-shell-v11', sw.includes("const CACHE = 'bertha-shell-v11';"));
 
 /* ---- self-heal + gesture hardening (source assertions) ---- */
 const pruneCount = html.split('selected.forEach(id => { if (!ids.has(id)) selected.delete(id); });').length - 1;

@@ -53,7 +53,7 @@ const FIXTURE = `
     return Object.assign({
       round: 1, maxRound: 7, contract: '2 sets of 3', phase: 'turn', turn: 0, stage: 'act',
       playsLeft: 3, laidThisTurn: false, mustDeck: false, flipAvailable: null, dealer: 3,
-      deckCount: 41, discardTop: C(900, 5, 'h'), flipCard: null,
+      deckCount: 41, discardTop: C(900, 5, 'h'), discardLive: true, flipCard: null,
       lastDiscard: C(900, 5, 'h'), lastDiscardKind: 'discard', lastDiscardTaker: null, window: null,
       seats: [], piles: [], myHand: [],
     }, over);
@@ -104,7 +104,7 @@ const FIXTURE = `
     const game = {
       round: 1, maxRound: 7, contract: '2 sets of 3', phase: 'turn', turn: 0, stage: 'act',
       playsLeft: 3, laidThisTurn: false, mustDeck: false, flipAvailable: null, dealer: 3,
-      deckCount: 41, discardTop: C(900, 5, 'h'), flipCard: null,
+      deckCount: 41, discardTop: C(900, 5, 'h'), discardLive: true, flipCard: null,
       lastDiscard: C(900, 5, 'h'), lastDiscardKind: 'discard', lastDiscardTaker: null, window: null,
       seats: [seat('Kyle', 2, true, false), seat('Pam the Hammer', 5, true, true), seat('Toothless Darryl', 6, true, true), seat('Billy Bob', 4, true, true)],
       piles: [set(0, 8, 3), set(1, 12, 4), set(2, 4, 3), run(2, 'h', [5, 6, 7, 8])],
@@ -137,7 +137,7 @@ const FIXTURE = `
     const game = {
       round: 3, maxRound: 7, contract: '2 runs of 4', phase: 'turn', turn: 0, stage: 'draw',
       playsLeft: 3, laidThisTurn: false, mustDeck: false, flipAvailable: null, dealer: 3,
-      deckCount: 30, discardTop: C(900, 5, 'h'), flipCard: null,
+      deckCount: 30, discardTop: C(900, 5, 'h'), discardLive: true, flipCard: null,
       lastDiscard: C(900, 5, 'h'), lastDiscardKind: 'discard', lastDiscardTaker: null, window: null,
       seats: [seat('Kyle', 11, true, false), seat('Pam the Hammer', 9, true, true), seat('Toothless Darryl', 10, true, true), seat('Billy Bob', 8, true, true)],
       piles,
@@ -160,7 +160,7 @@ const FIXTURE = `
     const game = {
       round: 2, maxRound: 7, contract: 'set of 3 + run of 4', phase: 'turn', turn: 0, stage: 'act',
       playsLeft: 3, laidThisTurn: false, mustDeck: false, flipAvailable: null, dealer: 3,
-      deckCount: 35, discardTop: C(900, 5, 'h'), flipCard: null,
+      deckCount: 35, discardTop: C(900, 5, 'h'), discardLive: true, flipCard: null,
       lastDiscard: C(900, 5, 'h'), lastDiscardKind: 'discard', lastDiscardTaker: null, window: null,
       seats: [seat('Kyle', 15, false, false), seat('Pam the Hammer', 11, false, true), seat('Toothless Darryl', 11, true, true), seat('Billy Bob', 11, false, true)],
       piles: [set(2, 7, 3)],
@@ -183,7 +183,7 @@ const FIXTURE = `
     const mk = over => Object.assign({
       round: 1, maxRound: 7, contract: '2 sets of 3', phase: 'turn', turn: 0, stage: 'draw',
       playsLeft: 3, laidThisTurn: false, mustDeck: false, flipAvailable: null, dealer: 3,
-      deckCount: 41, discardTop: C(900, 12, 'd'), flipCard: null,
+      deckCount: 41, discardTop: C(900, 12, 'd'), discardLive: true, flipCard: null,
       lastDiscard: C(900, 12, 'd'), lastDiscardKind: 'discard', lastDiscardTaker: null, window: null,
       seats: [seat('Kyle', 11, false, false), seat('Pam the Hammer', 11, false, true), seat('Toothless Darryl', 11, false, true), seat('Billy Bob', 11, false, true)],
       piles: [], myHand: [C(1, 9, 'd'), C(2, 13, 'c')],

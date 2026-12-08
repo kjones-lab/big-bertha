@@ -51,8 +51,11 @@ check('big deck/discard cards are NOT shrunk',
 /* ============ Dead discard-pile face ============
    The midrow discard pile renders greyed/dimmed whenever the viewing
    player cannot take it as a draw at that moment: the knock window is
-   open (contested card), or it is the viewer's draw stage under mustDeck
-   (post-knock forced deck draw). All other states stay full color. */
+   open (contested card), the pile top is not the live discard (only the
+   newest discard is ever live — a covered discard is dead FOREVER, even
+   when the covering card is taken and it surfaces again), or it is the
+   viewer's draw stage under mustDeck (post-knock forced deck draw).
+   All other states stay full color. */
 {
   const db = html.indexOf('/* DEADCARD-BEGIN');
   const de = html.indexOf('/* DEADCARD-END */');
@@ -68,6 +71,17 @@ check('big deck/discard cards are NOT shrunk',
   check('alive: arrange/flip phases -> full color', bbDiscardDead(G({ phase: 'arrange' }), 0) === false && bbDiscardDead(G({ phase: 'flip' }), 0) === false);
   check('dead predicate tolerates a null game', bbDiscardDead(null, 0) === false);
 
+  /* the covered-discard case: the server sends discardLive with every
+     view; a pile top that is not the live discard is dead forever */
+  const GT = over => Object.assign({ phase: 'turn', turn: 0, stage: 'draw', mustDeck: false, discardTop: { id: 42, rank: 1, suit: 's', joker: false }, discardLive: true }, over);
+  check('alive: live discard on top, normal draw -> full color', bbDiscardDead(GT({}), 0) === false);
+  check('dead: exposed covered discard (discardLive false) -> dead even on a normal draw', bbDiscardDead(GT({ discardLive: false }), 0) === true);
+  check('dead: exposed covered discard stays dead at the act stage too', bbDiscardDead(GT({ discardLive: false, stage: 'act' }), 0) === true);
+  check('dead: exposed covered discard stays dead on another seat\'s turn', bbDiscardDead(GT({ discardLive: false, turn: 2 }), 0) === true);
+  check('dead: live top but mustDeck on my draw -> still dead', bbDiscardDead(GT({ mustDeck: true }), 0) === true);
+  check('alive: empty pile (no discardTop) with discardLive false -> nothing to grey', bbDiscardDead(GT({ discardTop: null, discardLive: false }), 0) === false);
+  check('client: Take discard button requires a live discard', html.includes("g.discardTop && g.discardLive && !g.mustDeck"));
+
   const deadRule = rule(/\.card\.deadcard\{[^}]*\}/);
   check('.deadcard style greys + dims the card', deadRule.includes('grayscale(.9)') && deadRule.includes('brightness(.75)') && deadRule.includes('opacity'), deadRule);
   const slotLine = (html.split('\n').find(l => l.includes('discardslot') && l.includes('deadcard')) || '');
@@ -77,8 +91,8 @@ check('big deck/discard cards are NOT shrunk',
     (html.match(/deadcard/g) || []).length === 2, 'occurrences=' + (html.match(/deadcard/g) || []).length);
 }
 
-check('client marker bumped', html.includes('bertha-client: select-laydown-v12-handfit'));
-check('service-worker cache bumped to bertha-shell-v13', sw.includes("const CACHE = 'bertha-shell-v13';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v13-viewport'));
+check('service-worker cache bumped to bertha-shell-v14', sw.includes("const CACHE = 'bertha-shell-v14';"));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL CHECKS PASSED');
 process.exit(failures ? 1 : 0);

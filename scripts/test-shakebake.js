@@ -105,6 +105,7 @@ function makeGame(seat0Hand) {
   const g = makeGame(fillerHand(100));
   const pileTop = C(201, 9, 's');
   g.discardPile = [C(211, 6, 'c'), pileTop];
+  g.liveDiscardId = 201; // the pile top is the newest discard, i.e. the live one
   beginTurn(g, 0, {});
   check('(b) discard-pile draw succeeds', applyDraw(g, 0, 'discard') === true);
   check('(b) pile draw sets drawnFromPile', g.drawnId === 201 && g.drawnFromPile === true);
@@ -119,6 +120,7 @@ function makeGame(seat0Hand) {
   const g = makeGame(hand);
   const pileTop = C(201, 9, 's');
   g.discardPile = [pileTop];
+  g.liveDiscardId = 201; // the pile top is the live discard
   beginTurn(g, 0, {});
   applyDraw(g, 0, 'discard');
   check('(c) pile-drawn card CAN be discarded when the duplicate is held', doDiscard(g, 0, 201) === true);
@@ -188,6 +190,7 @@ function makeGame(seat0Hand) {
   const g = makeGame(fillerHand(100));
   const pileTop = C(201, 9, 's');
   g.discardPile = [pileTop];
+  g.liveDiscardId = 201; // the pile top is the live discard
   beginTurn(g, 0, {});
   applyDraw(g, 0, 'discard');
   snapshotGame(g);
@@ -226,6 +229,7 @@ function makeGame(seat0Hand) {
   const flip = C(205, 6, 'h');
   g.discardPile = [flip];
   g.lastDiscard = flip; g.lastDiscardKind = 'flip'; g.flipId = flip.id;
+  g.liveDiscardId = flip.id; // an uncovered flip is still the live pile card
   beginTurn(g, 1, {});
   check('(j4) later discard-draw of the shown flip succeeds', applyDraw(g, 1, 'discard') === true);
   check('(j4) taker credited and kind stays flip', g.lastDiscardTaker === 1 && g.lastDiscardKind === 'flip' && g.lastDiscard.id === 205);
@@ -340,8 +344,8 @@ check('client renders the Taken-by line', html.includes("g.lastDiscardTaker ? 'T
   check('FIX B: status sits directly above the deck/discard row in flow', order[0] > 0 && order[1] > order[0]);
 }
 
-check('client marker bumped', html.includes('bertha-client: select-laydown-v12-handfit'));
-check('service-worker cache bumped to bertha-shell-v13', sw.includes("const CACHE = 'bertha-shell-v13';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v13-viewport'));
+check('service-worker cache bumped to bertha-shell-v14', sw.includes("const CACHE = 'bertha-shell-v14';"));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL PASS');
 process.exit(failures ? 1 : 0);

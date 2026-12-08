@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v12-handfit -->
+<!-- bertha-client: select-laydown-v13-viewport -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -18,9 +18,22 @@
   --wood1:#6b4a2c; --wood2:#59391f; --wood3:#472c15; --felt:#3a2718;
   --gold:#f2b134; --gold2:#d98e04; --cream:#f7ead2; --ink:#241708;
   --red:#c8102e; --cardw:54px; --cardh:76px; --bigw:76px; --bigh:106px;
+  /* the app's height is the REAL measured viewport (window.innerHeight,
+     synced by bbSyncAppHeight) — iOS standalone webviews can lay the page
+     out SHORTER than the physical screen, and 100dvh is only the fallback */
+  --app-height:100dvh;
 }
 *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
 html,body{margin:0;padding:0;height:100%;}
+/* the canvas itself wears the table surface, so any residual sub-pixel
+   gap at the screen edge is invisible wood, never a flat foreign band */
+html{
+  background:
+    repeating-linear-gradient(90deg, rgba(0,0,0,.16) 0 2px, transparent 2px 118px),
+    repeating-linear-gradient(0deg, rgba(255,255,255,.025) 0 3px, transparent 3px 7px),
+    linear-gradient(160deg, var(--wood1), var(--wood2) 55%, var(--wood3));
+  background-color:var(--wood2);
+}
 body{
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
   color:var(--cream); overflow:hidden;
@@ -41,7 +54,7 @@ button:disabled{opacity:.45; cursor:default;}
 input[type=text]{font-family:inherit; font-size:17px; padding:12px; border-radius:10px; border:2px solid #2c1c0d; background:#fff8ec; color:var(--ink); width:100%;}
 h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spacing:2px; margin:10px 0 2px; color:var(--gold); text-shadow:0 3px 0 #7a5200, 0 6px 14px rgba(0,0,0,.5); text-align:center;}
 .sub{text-align:center; opacity:.85; font-style:italic; margin-bottom:14px;}
-.screen{position:absolute; inset:0; display:none; flex-direction:column; padding:calc(62px + env(safe-area-inset-top, 0px)) 12px calc(10px + env(safe-area-inset-bottom)); overflow-y:auto;}
+.screen{position:fixed; top:0; left:0; right:0; height:var(--app-height, 100dvh); display:none; flex-direction:column; padding:calc(62px + env(safe-area-inset-top, 0px)) 12px calc(10px + env(safe-area-inset-bottom)); overflow-y:auto;}
 .screen.on{display:flex;}
 .center-col{max-width:430px; width:100%; margin:auto;}
 .panel{background:rgba(30,19,10,.72); border:1px solid rgba(242,177,52,.35); border-radius:16px; padding:16px; margin:10px 0; box-shadow:0 6px 18px rgba(0,0,0,.35);}
@@ -193,8 +206,15 @@ table.scores td.n, table.scores th.n{text-align:right;}
 .tabs button{flex:1; padding:10px; background:rgba(0,0,0,.35); color:var(--cream); border:1px solid rgba(242,177,52,.35);}
 .tabs button.sel{background:linear-gradient(180deg,var(--gold),var(--gold2)); color:var(--ink);}
 /* ---------- chat ---------- */
-#chatfab{position:fixed; left:calc(12px + env(safe-area-inset-left)); bottom:calc(118px + env(safe-area-inset-bottom)); z-index:60; width:52px; height:52px; border-radius:50%; background:linear-gradient(180deg,#7d5a35,#5d3f22); color:var(--cream); font-size:22px; border:1px solid #2c1c0d; display:none;}
-#chatfab.on{display:block;}
+/* the chat toggle lives IN the game midrow, directly left of the deck —
+   a normal layout element (top-aligned with the deck card via a hidden
+   label spacer), so it can never float over the LAY DOWN button again.
+   The lobby keeps its own fixed copy (#chatfabLobby); both open the
+   same chat panel. */
+#chatfab{width:48px; height:48px; border-radius:50%; background:linear-gradient(180deg,#7d5a35,#5d3f22); color:var(--cream); font-size:21px; border:1px solid #2c1c0d; box-shadow:0 3px 0 #2c1c0d; padding:0;}
+#chatfab:active{transform:translateY(2px); box-shadow:none;}
+#chatfabLobby{position:fixed; left:calc(12px + env(safe-area-inset-left)); bottom:calc(118px + env(safe-area-inset-bottom)); z-index:60; width:48px; height:48px; border-radius:50%; background:linear-gradient(180deg,#7d5a35,#5d3f22); color:var(--cream); font-size:21px; border:1px solid #2c1c0d; display:none;}
+#chatfabLobby.on{display:block;}
 #chatpanel{position:fixed; left:8px; right:8px; bottom:calc(8px + env(safe-area-inset-bottom)); max-width:480px; margin:auto; background:rgba(24,15,8,.97); border:1px solid rgba(242,177,52,.45); border-radius:16px; z-index:90; display:none; flex-direction:column; max-height:52vh; padding:10px;}
 #chatpanel.on{display:flex;}
 #chatlog{overflow-y:auto; font-size:13.5px; padding:4px 2px; min-height:60px;}
@@ -307,6 +327,7 @@ a{color:var(--gold);}
   <div id="windowbar"><div id="windowfill"></div></div>
   <div id="status"></div>
   <div id="midrow">
+    <div class="stackcol"><div class="lab" style="visibility:hidden">CHAT</div><button id="chatfab" aria-label="Chat">💬</button></div>
     <div class="stackcol"><div class="lab">DECK</div><div id="deckslot"></div><div class="muted" id="deckcount"></div></div>
     <div class="stackcol"><div class="lab">DISCARD</div><div id="discardslot"></div></div>
     <div id="lastdisc"><div class="lab" id="lastdisclab">LAST DISCARDED</div><div class="val" id="lastdiscval">—</div><div id="lastdiscby"></div></div>
@@ -318,7 +339,7 @@ a{color:var(--gold);}
 </div>
 <div id="connbanner">⚠ Connection lost — reconnecting…</div>
 <button id="knockBtn">KNOCK</button>
-<button id="chatfab">💬</button>
+<button id="chatfabLobby">💬</button>
 <div id="chatpanel">
   <div style="display:flex; justify-content:space-between; align-items:center;"><b>Table talk</b><button class="btn small" id="btnCloseChat">✕</button></div>
   <div id="chatlog"></div>
@@ -439,9 +460,27 @@ function connect() {
   };
 }
 function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+/* APPHEIGHT-BEGIN — iOS standalone webviews can report a layout viewport
+   SHORTER than the physical screen (a 440x956pt phone laid this app out
+   at ~893pt tall: the container ended ~63pt early, a dead band showed
+   underneath, and the hand — last in the column — was clipped mid-card).
+   So the app sizes itself from the REAL measured viewport: --app-height
+   is window.innerHeight in px, refreshed on load, on resize, on
+   orientation change, and every time a screen is shown; .screen takes
+   its height from that var. Extracted by scripts/test-viewport.js */
+function bbSyncAppHeight() {
+  const h = window.innerHeight || 0;
+  if (h > 0) document.documentElement.style.setProperty('--app-height', h + 'px');
+}
+window.addEventListener('resize', bbSyncAppHeight);
+window.addEventListener('orientationchange', bbSyncAppHeight);
+bbSyncAppHeight();
+setTimeout(bbSyncAppHeight, 250); // iOS settles its viewport shortly after launch
+/* APPHEIGHT-END */
 function show(id) {
+  bbSyncAppHeight();
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id));
-  $('chatfab').classList.toggle('on', id === 'scr-game' || id === 'scr-lobby');
+  $('chatfabLobby').classList.toggle('on', id === 'scr-lobby');
 }
 function err(id, msg) { const e = $(id); if (!e) return; e.textContent = msg || ''; e.style.display = msg ? 'block' : 'none'; }
 /* ERRTOAST-BEGIN — server error routing. Menu/records error boxes are
@@ -624,13 +663,17 @@ function cardText(c) {
 }
 /* DEADCARD-BEGIN — is the discard-pile face dead for the viewing player
    right now? True while the knock window is open (the top card is the
-   contested discard — the window decides it, it is not a free take) and
-   on the viewer's own draw stage when mustDeck bars the pile (the
-   post-knock forced deck draw). Everything else renders full color.
+   contested discard — the window decides it, it is not a free take), when
+   the pile top is not the live discard (only the newest discard is ever
+   live; a covered discard is dead FOREVER, even if the card covering it
+   is taken and it surfaces as the pile top again), and on the viewer's
+   own draw stage when mustDeck bars the pile (the post-knock forced deck
+   draw). Everything else renders full color.
    Extracted by scripts/test-handfit.js */
 function bbDiscardDead(g, you) {
   if (!g) return false;
   if (g.phase === 'window') return true;
+  if (g.discardTop && !g.discardLive) return true;
   return g.phase === 'turn' && g.turn === you && g.stage === 'draw' && !!g.mustDeck;
 }
 /* DEADCARD-END */
@@ -903,7 +946,7 @@ function renderActions(g, me) {
     if (g.stage === 'draw') {
       A.appendChild(btn('Draw from deck', () => send({ t: 'act', a: 'draw', source: 'deck' }), 'gold'));
       if (g.flipAvailable) A.appendChild(btn('Take the flip card ' + cardText(g.flipAvailable), () => send({ t: 'act', a: 'draw', source: 'flip' })));
-      else if (g.discardTop && !g.mustDeck) A.appendChild(btn('Take discard ' + cardText(g.discardTop), () => send({ t: 'act', a: 'draw', source: 'discard' })));
+      else if (g.discardTop && g.discardLive && !g.mustDeck) A.appendChild(btn('Take discard ' + cardText(g.discardTop), () => send({ t: 'act', a: 'draw', source: 'discard' })));
     } else if (g.stage === 'act') {
       if (!me.down && !g.laidThisTurn) A.appendChild(btn('LAY DOWN', onLayDownTap, 'gold'));
       if (me.down && g.playsLeft > 0) {
@@ -1356,6 +1399,7 @@ $('btnCloseRules').onclick = () => $('ovlRules').classList.remove('on');
 $('quickrow').innerHTML = QUICK_PICKS.map(q => '<button data-q="' + esc(q) + '">' + esc(q) + '</button>').join('');
 $('quickrow').querySelectorAll('button').forEach(b => b.onclick = () => send({ t: 'chat', text: b.dataset.q, quick: true }));
 $('chatfab').onclick = () => $('chatpanel').classList.toggle('on');
+$('chatfabLobby').onclick = () => $('chatpanel').classList.toggle('on');
 $('btnCloseChat').onclick = () => $('chatpanel').classList.remove('on');
 $('btnSendChat').onclick = () => { const v = $('chatinput').value.trim(); if (v) { send({ t: 'chat', text: v }); $('chatinput').value = ''; } };
 $('chatinput').addEventListener('keydown', e => { if (e.key === 'Enter') $('btnSendChat').click(); });

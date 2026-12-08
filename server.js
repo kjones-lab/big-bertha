@@ -972,6 +972,15 @@ function viewFor(room, viewerIdx) {
   return v;
 }
 function send(ws, obj) { try { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); } catch (e) { } }
+/* Every 'authed' message carries inRoom: whether this account is currently
+   seated in a room. The client reconciles against it after a reconnect —
+   inRoom:false while the client still shows a room/game means that game
+   died with a server restart (rooms live in memory) and its table is a
+   zombie that must be taken down. A successful rejoin sends inRoom:true
+   here, immediately followed by the restored state view. */
+function authedMsg(acct, extra) {
+  return Object.assign({ t: 'authed', token: acct.token, acct: publicStats(acct), inRoom: acctRoom.has(acct.username) }, extra || {});
+}
 function broadcastRoom(room) {
   room.seats.forEach((s, i) => { if (s && s.ws) send(s.ws, { t: 'state', view: viewFor(room, i) }); });
   if (room.spectators) room.spectators.forEach(ws => send(ws, { t: 'state', view: viewFor(room, -1) }));
@@ -1131,14 +1140,14 @@ function handleMsg(conn, m) {
   if (m.t === 'createAccount') {
     const acct = createAccount(cleanName(m.name));
     conn.acct = acct;
-    send(ws, { t: 'authed', token: acct.token, acct: publicStats(acct) });
+    send(ws, authedMsg(acct));
     return;
   }
   if (m.t === 'auth') {
     const acct = accountByToken(m.token);
     if (!acct) { send(ws, { t: 'error', msg: 'Account not found on this device yet.' }); return; }
     conn.acct = acct;
-    send(ws, { t: 'authed', token: acct.token, acct: publicStats(acct) });
+    send(ws, authedMsg(acct));
     // rejoin a room this account is seated in
     const room = acctRoom.get(acct.username);
     if (room) {
@@ -1162,7 +1171,7 @@ function handleMsg(conn, m) {
     const room = conn.room;
     if (room) { const s = room.seats.find(x => x.acct === acct.username); if (s) s.name = acct.screenName; broadcastRoom(room); }
     saveStore();
-    send(ws, { t: 'authed', token: acct.token, acct: publicStats(acct) });
+    send(ws, authedMsg(acct));
     return;
   }
   if (m.t === 'records') { send(ws, { t: 'records', acct: publicStats(acct) }); return; }
@@ -1191,7 +1200,7 @@ function handleMsg(conn, m) {
     delete store.transferCodes[String(m.code).trim().toUpperCase()];
     saveStore();
     conn.acct = target;
-    send(ws, { t: 'authed', token: target.token, acct: publicStats(target), claimed: true });
+    send(ws, authedMsg(target, { claimed: true }));
     return;
   }
 

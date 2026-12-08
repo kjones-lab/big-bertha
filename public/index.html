@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v5-selvis -->
+<!-- bertha-client: select-laydown-v6-resilience -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -84,6 +84,11 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 .mini .tl{font-size:10px;} .mini .tl .su{font-size:8px;} .mini .pip{font-size:17px;} .mini .br{display:none;}
 /* ---------- game layout ---------- */
 #topbar{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 2px 8px;}
+#topbar.above{position:relative; z-index:110;}
+#gametoast{position:fixed; top:calc(64px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%); max-width:92vw; background:#7a1620; border:1px solid #ff8a96; color:#ffe9eb; font-weight:700; font-size:14.5px; padding:11px 16px; border-radius:12px; z-index:95; display:none; box-shadow:0 8px 22px rgba(0,0,0,.5); text-align:center;}
+#gametoast.on{display:block;}
+#connbanner{position:fixed; top:calc(10px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%); background:#7a1620; border:1px solid #ff8a96; color:#ffe9eb; font-weight:800; font-size:14px; padding:10px 18px; border-radius:999px; z-index:120; display:none; box-shadow:0 8px 22px rgba(0,0,0,.55); white-space:nowrap;}
+#connbanner.on{display:block;}
 #topbar .round{font-family:Georgia,serif; font-weight:700; font-size:17px; color:var(--gold); letter-spacing:.5px;}
 #seats{display:flex; gap:8px; justify-content:space-between;}
 .seat{flex:1; background:rgba(30,19,10,.66); border:1px solid rgba(242,177,52,.28); border-radius:12px; padding:7px 8px; min-width:0; position:relative; transition:transform .12s;}
@@ -245,7 +250,7 @@ a{color:var(--gold);}
   <div id="topbar">
     <div class="round" id="roundLabel">ROUND 1 OF 7</div>
     <div style="display:flex; gap:6px;">
-      <button class="btn small" id="btnHoldScores">HOLD FOR SCORES</button>
+      <button class="btn small" id="btnHoldScores">SCORES</button>
       <button class="btn small" id="btnGameMenu">MENU</button>
     </div>
   </div>
@@ -266,8 +271,10 @@ a{color:var(--gold);}
   </div>
   <div id="actions"></div>
   <div id="selcount"><span id="selcountTxt"></span><button id="btnClearSel" type="button">✕ Clear</button></div>
+  <div id="gametoast"></div>
   <div id="handwrap"><div id="hand"></div></div>
 </div>
+<div id="connbanner">⚠ Connection lost — reconnecting…</div>
 <button id="knockBtn">KNOCK</button>
 <button id="chatfab">💬</button>
 <div id="chatpanel">
@@ -314,6 +321,13 @@ a{color:var(--gold);}
     <p><b>Quitting early costs −2 rank</b>, and this game will not count in your records. A bot will take your seat so the table can finish.</p>
     <button class="btn gold big" id="btnStay">STAY</button>
     <button class="btn danger big" id="btnQuitAnyway">QUIT ANYWAY (−2 RANK)</button>
+  </div>
+</div>
+<div class="overlay" id="ovlGone">
+  <div class="modal">
+    <h2>Game interrupted</h2>
+    <p>That game is gone. The server restarted — most likely for an update — and a game in progress doesn't survive a restart. Nothing from it was scored or recorded.</p>
+    <button class="btn gold big" id="btnGoneMenu">BACK TO MENU</button>
   </div>
 </div>
 <div class="overlay" id="ovlMenu">
@@ -367,6 +381,7 @@ function connect() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   ws = new WebSocket(proto + '//' + location.host);
   ws.onopen = () => {
+    $('connbanner').classList.remove('on');
     const token = localStorage.getItem('bertha_token');
     if (token) ws.send(JSON.stringify({ t: 'auth', token }));
     else show('scr-setup');
@@ -375,7 +390,11 @@ function connect() {
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
     handle(m);
   };
-  ws.onclose = () => { setTimeout(connect, 2500); };
+  ws.onclose = () => {
+    // A dropped socket mid-game must never look like a live table.
+    if (view && view.inGame) $('connbanner').classList.add('on');
+    setTimeout(connect, 2500);
+  };
 }
 function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 function show(id) {
@@ -383,6 +402,48 @@ function show(id) {
   $('chatfab').classList.toggle('on', id === 'scr-game' || id === 'scr-lobby');
 }
 function err(id, msg) { const e = $(id); if (!e) return; e.textContent = msg || ''; e.style.display = msg ? 'block' : 'none'; }
+/* ERRTOAST-BEGIN — server error routing. Menu/records error boxes are
+   invisible during a game, so while the game screen is up the message ALSO
+   lands on the in-game toast for a few seconds.
+   Extracted by scripts/test-resilience.js */
+let gameToastTimer = null;
+function bbShowGameToast(msg) {
+  const t = $('gametoast');
+  if (!t) return;
+  t.textContent = msg || '';
+  t.classList.toggle('on', !!msg);
+  clearTimeout(gameToastTimer);
+  if (msg) gameToastTimer = setTimeout(() => t.classList.remove('on'), 4200);
+}
+function bbRouteError(msg, inGame) {
+  err('menuError', msg); err('recError', msg);
+  setTimeout(() => { err('menuError', ''); }, 5000);
+  if (inGame) bbShowGameToast(msg);
+}
+/* ERRTOAST-END */
+/* ZOMBIE-BEGIN — reconnect reconciliation. The server is authoritative:
+   every 'authed' message reports whether this account is seated in a room
+   (inRoom). If it says NO while our local view still shows a room/game,
+   that game died with a server restart and the table on screen is a
+   zombie — it must come down, not sit there looking playable.
+   Extracted by scripts/test-resilience.js */
+function bbGameIsGone(m, v) {
+  return !!m && m.t === 'authed' && m.inRoom === false && !!v && !!(v.inGame || v.phase === 'lobby');
+}
+/* ZOMBIE-END */
+function gameGoneNotice() {
+  view = null;
+  prevPhase = '';
+  selected.clear();
+  if (typeof bbSetScores === 'function') bbSetScores(false);
+  $('connbanner').classList.remove('on');
+  $('ovlRoundEnd').classList.remove('on');
+  $('ovlGameEnd').classList.remove('on');
+  $('knockBtn').classList.remove('on');
+  show('scr-menu');
+  $('ovlGone').classList.add('on');
+}
+$('btnGoneMenu').onclick = () => $('ovlGone').classList.remove('on');
 function handle(m) {
   if (m.t === 'authed') {
     acct = m.acct;
@@ -391,18 +452,19 @@ function handle(m) {
     $('chipRank').textContent = 'RANK ' + acct.rank;
     refreshAdminBtn();
     if (m.claimed) { err('recError', ''); alert('Account claimed! Your records and rank are now on this device.'); }
-    if (!view || !view.inGame && view.phase !== 'lobby') show('scr-menu');
+    if (bbGameIsGone(m, view)) gameGoneNotice();
+    else if (!view || (!view.inGame && view.phase !== 'lobby')) show('scr-menu');
     if ($('scr-records').classList.contains('on')) renderRecords();
   }
-  if (m.t === 'error') { err('menuError', m.msg); err('recError', m.msg); setTimeout(() => { err('menuError', ''); }, 5000); }
+  if (m.t === 'error') { bbRouteError(m.msg, $('scr-game').classList.contains('on')); }
   if (m.t === 'records') { acct = m.acct; refreshAdminBtn(); renderRecords(); }
   if (m.t === 'adminUsers') { renderAdminUsers(m); }
   if (m.t === 'transferCode') { $('transferOut').textContent = m.code; }
-  if (m.t === 'leftRoom') { view = null; show('scr-menu'); }
+  if (m.t === 'leftRoom') { view = null; $('connbanner').classList.remove('on'); show('scr-menu'); }
   if (m.t === 'notice') { alert(m.msg); }
   if (m.t === 'plays') { renderPlays(m); }
   if (m.t === 'chat') { onChat(m); }
-  if (m.t === 'state') { view = m.view; render(); }
+  if (m.t === 'state') { view = m.view; $('connbanner').classList.remove('on'); render(); }
 }
 
 /* ---------------- menu wiring ---------------- */
@@ -1000,14 +1062,24 @@ $('btnMenuRulebook').onclick = () => { $('ovlMenu').classList.remove('on'); open
 $('btnMenuQuit').onclick = () => { $('ovlMenu').classList.remove('on'); $('ovlQuit').classList.add('on'); };
 $('btnStay').onclick = () => $('ovlQuit').classList.remove('on');
 $('btnQuitAnyway').onclick = () => { $('ovlQuit').classList.remove('on'); send({ t: 'quit' }); };
-let scoresHold = null;
-$('btnHoldScores').addEventListener('pointerdown', e => {
-  e.preventDefault();
-  renderScoresTable();
-  $('ovlScores').classList.add('on');
-  scoresHold = true;
-});
-['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => $('btnHoldScores').addEventListener(ev, () => { if (scoresHold) { $('ovlScores').classList.remove('on'); scoresHold = false; } }));
+/* SCORES-BEGIN — scores splash is a plain toggle: tap SCORES to pin the
+   scores up, tap it again (or tap the dimmed backdrop) to put them away.
+   While the splash is up the topbar rides above the overlay (.above) so
+   the same button stays tappable. Extracted by scripts/test-resilience.js */
+let scoresOn = false;
+function bbSetScores(on) {
+  scoresOn = !!on;
+  if (scoresOn) { renderScoresTable(); $('ovlScores').classList.add('on'); }
+  else $('ovlScores').classList.remove('on');
+  $('topbar').classList.toggle('above', scoresOn);
+  $('btnHoldScores').classList.toggle('gold', scoresOn);
+  $('btnHoldScores').textContent = scoresOn ? 'HIDE SCORES' : 'SCORES';
+  return scoresOn;
+}
+function bbToggleScores() { return bbSetScores(!scoresOn); }
+/* SCORES-END */
+$('btnHoldScores').onclick = () => bbToggleScores();
+$('ovlScores').addEventListener('click', e => { if (e.target === $('ovlScores') && scoresOn) bbToggleScores(); });
 function scoresRows(g) {
   return g.seats.map((s, i) => '<tr><td>' + esc(s.name) + (i === g.outSeat ? ' 🏃 OUT' : '') + '</td><td class="n">' + (s.roundScores[g.round - 1] !== undefined ? s.roundScores[g.round - 1] : '—') + '</td><td class="n"><b>' + s.total + '</b></td></tr>').join('');
 }

@@ -1,7 +1,7 @@
 /* Big Bertha service worker — same-origin static shell ONLY.
    Never intercepts API or WebSocket traffic (those are not fetch-cached here:
    we only handle GET requests for same-origin static assets). */
-const CACHE = 'bertha-shell-v6';
+const CACHE = 'bertha-shell-v7';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

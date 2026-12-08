@@ -423,6 +423,10 @@ function flipKnock(game, seatIdx) {
   const s = game.seats[seatIdx];
   const c = game.flipCard; game.flipCard = null;
   s.hand.push(c);
+  // during the flip phase the card is not on the pile yet (it is only pushed
+  // there if nobody knocks), but remove it defensively so the card can never
+  // exist in the winner's hand and on the pile at the same time
+  takeFromPile(game, c);
   if (game.lastDiscard && game.lastDiscard.id === c.id) game.lastDiscardTaker = seatIdx;
   trackTake(game, seatIdx, c);
   beginTurn(game, seatIdx, { drawnId: c.id, drawnFromPile: true });
@@ -484,12 +488,25 @@ function registerKnock(game, seatIdx) {
   }
   return true;
 }
+/* A card taken off the discard pile must leave the pile exactly once —
+   otherwise the same card id lives in a hand AND on the pile, and a later
+   reshuffle deals it a second time (true duplication). The taken card is
+   the pile top, so match by id searching from the top end. The readout
+   state (lastDiscard / lastDiscardTaker) is separate and is NOT touched:
+   it keeps showing the taken card with its taker credited. */
+function takeFromPile(game, card) {
+  for (let i = game.discardPile.length - 1; i >= 0; i--) {
+    if (game.discardPile[i].id === card.id) { game.discardPile.splice(i, 1); return true; }
+  }
+  return false;
+}
 function resolveMine(game, seatIdx) {
   const w = game.window;
   if (!w || w.resolved) return;
   w.resolved = true;
   const s = game.seats[seatIdx];
   s.hand.push(w.card);
+  takeFromPile(game, w.card);
   if (game.lastDiscard && game.lastDiscard.id === w.card.id) game.lastDiscardTaker = seatIdx;
   trackTake(game, seatIdx, w.card);
   game.window = null;
@@ -511,6 +528,7 @@ function resolveWindow(game) {
   if (winner >= 0) {
     const s = game.seats[winner];
     s.hand.push(w.card);
+    takeFromPile(game, w.card);
     if (game.lastDiscard && game.lastDiscard.id === w.card.id) game.lastDiscardTaker = winner;
     trackTake(game, winner, w.card);
     if (game.deck.length) s.hand.push(game.deck.pop()); // penalty card

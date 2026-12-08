@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v10-handrows -->
+<!-- bertha-client: select-laydown-v11-layitdown -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -72,6 +72,7 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 .card.joker .jk{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; font-weight:900; letter-spacing:1px;}
 .card.joker .jk .face{font-size:26px;}
 .card.joker .jk .word{font-size:11px; writing-mode:vertical-rl; position:absolute; right:3px; top:6px; letter-spacing:2px;}
+.card.joker .jk .jword{font-size:12px; white-space:nowrap;}
 .card.sel{outline:3px solid #00e0ff; outline-offset:1px; transform:translateY(-10px); box-shadow:0 0 0 2px #05303c, 0 0 14px 3px rgba(0,224,255,.85), 0 2px 5px rgba(0,0,0,.45);}
 .selbadge{position:absolute; top:-9px; left:-9px; width:20px; height:20px; border-radius:50%; background:#00e0ff; color:#05303c; font-size:14px; font-weight:900; line-height:20px; text-align:center; border:2px solid #eafcff; box-shadow:0 2px 5px rgba(0,0,0,.55); z-index:5; pointer-events:none;}
 #selcount{display:none; justify-content:center; align-items:center; gap:10px; font-size:13px; font-weight:800; color:#00e0ff; letter-spacing:.4px; padding:3px 0 0;}
@@ -82,6 +83,13 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 .movetag{position:absolute; bottom:-7px; left:50%; transform:translateX(-50%); background:#241708; color:var(--gold); font-size:9px; padding:1px 5px; border-radius:99px; white-space:nowrap;}
 .mini{width:34px; height:48px; border-radius:5px;}
 .mini .tl{font-size:10px;} .mini .tl .su{font-size:8px;} .mini .pip{font-size:17px;} .mini .br{display:none;}
+/* mini joker: jester + JOKER on ONE line at a size that fits the 34px card.
+   The vertical .word is hidden at mini size — at full size it runs ~65px
+   tall, which overflowed the 48px mini card and collided with the
+   assignment caption (.jokercap) rendered under the card. */
+.mini.joker .jk .face{font-size:15px;}
+.mini.joker .jk .jword{font-size:7px; letter-spacing:.5px;}
+.mini.joker .jk .word{display:none;}
 /* ---------- game layout ---------- */
 #topbar{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 2px 8px;}
 #topbar.above{position:relative; z-index:110;}
@@ -192,6 +200,7 @@ table.scores td.n, table.scores th.n{text-align:right;}
 .groupchip{display:inline-flex; align-items:center; gap:6px; background:rgba(242,177,52,.18); border:1px solid var(--gold); border-radius:99px; padding:4px 10px; font-size:13px; margin:2px;}
 .arrangeopt{background:rgba(255,255,255,.5); border:2px solid rgba(36,23,8,.35); border-radius:12px; padding:10px 12px; margin:8px 0; cursor:pointer;}
 .arrangeopt:active{border-color:var(--gold2); background:rgba(255,255,255,.75);}
+.arrangetap{display:block; text-align:center; margin-top:9px; background:linear-gradient(180deg,var(--gold),var(--gold2)); color:var(--ink); font-size:12.5px; font-weight:800; letter-spacing:1px; border-radius:99px; padding:6px 10px; box-shadow:0 2px 0 #7a5200;}
 .arrangegroup{display:flex; align-items:center; gap:3px; margin:5px 0; flex-wrap:wrap;}
 .arrangelab{font-size:10px; font-weight:800; letter-spacing:1px; background:#241708; color:var(--gold); border-radius:99px; padding:2px 7px; margin-right:5px;}
 .arrangecell{display:flex; flex-direction:column; align-items:center;}
@@ -575,7 +584,7 @@ function cardEl(c, opts = {}) {
   if (!c) { d.classList.add('back'); return d; }
   if (c.joker) {
     d.classList.add('joker');
-    d.innerHTML = '<div class="jk"><div class="face">🃏</div><div style="font-size:12px;">JOKER</div><div class="word">JOKER</div></div>';
+    d.innerHTML = '<div class="jk"><div class="face">🃏</div><div class="jword">JOKER</div><div class="word">JOKER</div></div>';
   } else {
     const red = c.suit === 'h' || c.suit === 'd';
     if (red) d.classList.add('red');
@@ -1108,9 +1117,14 @@ function onLayDownTap() {
     return;
   }
   const intro = document.createElement('p');
-  intro.textContent = options.length === 1 ? 'Here is how those cards lay down:' : 'Those cards can lay down ' + options.length + ' ways. Tap the one you want:';
+  intro.textContent = options.length === 1 ? 'Those cards lay down this way. Tap LAY IT DOWN to play them:' : 'Those cards can lay down ' + options.length + ' ways. Tap the one you want:';
   body.appendChild(intro);
   const byId = new Map(g.myHand.map(c => [c.id, c]));
+  const confirmLaydown = opt => {
+    send({ t: 'act', a: 'laydown', groups: opt.groups.map(gr => ({ type: gr.type, cardIds: gr.cardIds, assign: gr.assign })) });
+    selected.clear();
+    $('ovlArrange').classList.remove('on');
+  };
   options.forEach(opt => {
     const wrap = document.createElement('div');
     wrap.className = 'arrangeopt';
@@ -1131,13 +1145,22 @@ function onLayDownTap() {
       });
       wrap.appendChild(row);
     });
-    wrap.onclick = () => {
-      send({ t: 'act', a: 'laydown', groups: opt.groups.map(gr => ({ type: gr.type, cardIds: gr.cardIds, assign: gr.assign })) });
-      selected.clear();
-      $('ovlArrange').classList.remove('on');
-    };
+    if (options.length > 1) {
+      const pill = document.createElement('div');
+      pill.className = 'arrangetap';
+      pill.textContent = 'TAP TO LAY DOWN';
+      wrap.appendChild(pill);
+    }
+    wrap.onclick = () => confirmLaydown(opt);
     body.appendChild(wrap);
   });
+  if (options.length === 1) {
+    const go = document.createElement('button');
+    go.className = 'btn gold big';
+    go.textContent = 'LAY IT DOWN';
+    go.onclick = () => confirmLaydown(options[0]);
+    body.appendChild(go);
+  }
   $('ovlArrange').classList.add('on');
 }
 $('btnCloseArrange').onclick = () => $('ovlArrange').classList.remove('on');

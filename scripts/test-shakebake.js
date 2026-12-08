@@ -12,6 +12,10 @@
    3. Layout FIX B: #status reserves two lines of real flow space
       (min-height + margin + flex:none) so wrapped status text pushes the
       deck/discard row down instead of overlapping its labels.
+   4. Readout: the flip card populates the LAST DISCARDED readout at flip
+      time (kind 'flip', label FLIP CARD), and a "Taken by ___" line credits
+      whoever takes the shown card (flip knock, flip draw, later discard
+      draw, MINE!, knock winner) until the next discard lands.
    Run: node scripts/test-shakebake.js  (exit 1 on any failure) */
 'use strict';
 const fs = require('fs');
@@ -40,7 +44,7 @@ function fnBody(src, sig, label) {
 }
 
 /* ============ Load the REAL server game functions with stubs ============ */
-const mainBlock = sliceBetween(serverSrc, 'function flipKnock', 'function botTakeTurn', 'main block');
+const mainBlock = sliceBetween(serverSrc, 'function doFlip', 'function botTakeTurn', 'main block');
 const snapBlock = sliceBetween(serverSrc, 'function snapshotGame', 'function removeSeatFromLobby', 'snapshot block');
 const prelude = `
   function broadcastRoom() {}
@@ -54,10 +58,10 @@ const prelude = `
   function botTakeTurn() {}
   function maybeFlip() {}
 `;
-const api = new Function(prelude + mainBlock + snapBlock + `
-  return { flipKnock, beginTurn, resolveMine, applyDraw, doDiscard, chooseBotDiscard, snapshotGame, restoreSnapshot };
-`)();
-const { flipKnock, beginTurn, resolveMine, applyDraw, doDiscard, chooseBotDiscard, snapshotGame, restoreSnapshot } = api;
+const api = new Function('crypto', prelude + mainBlock + snapBlock + `
+  return { doFlip, flipKnock, beginTurn, resolveMine, resolveWindow, applyDraw, doDiscard, chooseBotDiscard, snapshotGame, restoreSnapshot };
+`)(require('crypto'));
+const { doFlip, flipKnock, beginTurn, resolveMine, resolveWindow, applyDraw, doDiscard, chooseBotDiscard, snapshotGame, restoreSnapshot } = api;
 
 /* ============ Fixtures ============ */
 const C = (id, rank, suit, joker = false) => ({ id, rank, suit, joker });
@@ -76,7 +80,7 @@ function makeGame(seat0Hand) {
   const seats = [makeSeat(seat0Hand), makeSeat([]), makeSeat([]), makeSeat([])];
   return {
     room: {}, mode: 'single', round: 1, dealer: 3, phase: 'arrange',
-    seats, deck: [], discardPile: [], lastDiscard: null, flipCard: null,
+    seats, deck: [], discardPile: [], lastDiscard: null, lastDiscardTaker: null, lastDiscardKind: null, flipId: null, flipCard: null,
     turn: -1, stage: null, playsLeft: 0, laidThisTurn: false,
     drawnId: null, drawnFromPile: false, mustDeck: false, flipAvailable: null,
     window: null, outSeat: -1, timers: [], track: { takes: {}, knockInterest: {}, discards: [] },
@@ -193,6 +197,95 @@ function makeGame(seat0Hand) {
   check('(i) the restored pile pickup still cannot be re-discarded', doDiscard(g, 0, 201) === false);
 }
 
+/* ============ (j) LAST DISCARDED / FLIP readout: kind + taker ============ */
+{
+  // (j1) the flip populates the readout immediately, labelled as the flip
+  const g = makeGame(fillerHand(100));
+  g.deck = [C(901, 3, 'h'), C(902, 8, 'c')]; // pop() flips the 8 of clubs
+  doFlip(g);
+  check('(j1) flip shows in the readout as kind=flip with no taker',
+    g.phase === 'flip' && g.lastDiscard && g.lastDiscard.id === 902 && g.lastDiscardKind === 'flip' && g.lastDiscardTaker === null && g.flipId === 902);
+  // (j2) the flip-race winner is credited as the taker
+  flipKnock(g, 2);
+  check('(j2) flip-knock winner is the readout taker', g.lastDiscardTaker === 2 && g.lastDiscardKind === 'flip');
+}
+{
+  // (j3) first player takes the flip as their draw -> taker credited
+  const g = makeGame(fillerHand(100));
+  const flip = C(204, 12, 'c');
+  g.discardPile = [flip];
+  g.lastDiscard = flip; g.lastDiscardKind = 'flip'; g.flipId = flip.id;
+  beginTurn(g, 0, { canTakeFlip: flip });
+  applyDraw(g, 0, 'flip');
+  check('(j3) flip taken as the draw credits the taker', g.lastDiscardTaker === 0 && g.lastDiscardKind === 'flip');
+}
+{
+  // (j4) a LATER plain discard-draw takes the flip while it is still the
+  // pile top / readout card -> taker credited, kind stays flip
+  const g = makeGame(fillerHand(100));
+  const flip = C(205, 6, 'h');
+  g.discardPile = [flip];
+  g.lastDiscard = flip; g.lastDiscardKind = 'flip'; g.flipId = flip.id;
+  beginTurn(g, 1, {});
+  check('(j4) later discard-draw of the shown flip succeeds', applyDraw(g, 1, 'discard') === true);
+  check('(j4) taker credited and kind stays flip', g.lastDiscardTaker === 1 && g.lastDiscardKind === 'flip' && g.lastDiscard.id === 205);
+}
+{
+  // (j5) a normal discard switches the readout; its draw-take credits the taker
+  const g = makeGame(fillerHand(100));
+  g.lastDiscard = C(206, 12, 'c'); g.lastDiscardKind = 'flip'; g.lastDiscardTaker = 3; g.flipId = 206;
+  beginTurn(g, 0, { drawnId: 999, drawnFromPile: false });
+  const xId = g.seats[0].hand[0].id;
+  check('(j5) first real discard lands', doDiscard(g, 0, xId) === true);
+  check('(j5) readout switches to the discard, taker cleared',
+    g.lastDiscard.id === xId && g.lastDiscardKind === 'discard' && g.lastDiscardTaker === null);
+  g.phase = 'turn'; g.window = null; // window passed with no claims
+  beginTurn(g, 1, {});
+  check('(j5) next player draws the shown discard', applyDraw(g, 1, 'discard') === true);
+  check('(j5) draw-take credits the taker', g.lastDiscardTaker === 1 && g.lastDiscardKind === 'discard');
+  // (j6) the next discard after a take clears the taker again
+  g.phase = 'turn';
+  beginTurn(g, 1, { drawnId: 998, drawnFromPile: false });
+  const yId = g.seats[1].hand[0].id;
+  doDiscard(g, 1, yId);
+  check('(j6) a new discard clears the taker', g.lastDiscard.id === yId && g.lastDiscardTaker === null && g.lastDiscardKind === 'discard');
+}
+{
+  // (j7) MINE! take credits the taker
+  const g = makeGame(fillerHand(100));
+  const mineCard = C(202, 5, 'd');
+  g.lastDiscard = mineCard; g.lastDiscardKind = 'discard';
+  g.discardPile = [mineCard];
+  g.phase = 'window';
+  g.window = { card: mineCard, discarder: 3, nextSeat: 0, knocks: new Map(), resolved: false, endsAt: Date.now() + 5000 };
+  resolveMine(g, 0);
+  check('(j7) MINE! take credits the taker', g.lastDiscardTaker === 0);
+}
+{
+  // (j8) knock winner credits the taker
+  const g = makeGame(fillerHand(100));
+  g.seats[3].hand = fillerHand(300);
+  const stolen = C(207, 10, 'd');
+  g.lastDiscard = stolen; g.lastDiscardKind = 'discard';
+  g.deck = [C(208, 4, 'h')]; // penalty card for the winner
+  g.phase = 'window';
+  g.window = { card: stolen, discarder: 0, nextSeat: 1, knocks: new Map([[3, Date.now()]]), resolved: false, endsAt: Date.now() + 5000 };
+  resolveWindow(g);
+  check('(j8) knock winner is credited as the taker', g.lastDiscardTaker === 3 && g.seats[3].hand.some(c => c.id === 207));
+}
+{
+  // (j9) snapshot round-trip carries kind + taker + flipId
+  const g = makeGame(fillerHand(100));
+  const flip = C(205, 6, 'h');
+  g.discardPile = [flip];
+  g.lastDiscard = flip; g.lastDiscardKind = 'flip'; g.flipId = flip.id; g.lastDiscardTaker = 1;
+  g.phase = 'turn'; g.turn = 1; g.stage = 'act';
+  snapshotGame(g);
+  g.lastDiscardTaker = null; g.lastDiscardKind = null; g.flipId = null;
+  check('(j9) restore succeeds', restoreSnapshot(g) === true);
+  check('(j9) snapshot restores kind + taker + flipId', g.lastDiscardKind === 'flip' && g.lastDiscardTaker === 1 && g.flipId === 205);
+}
+
 /* ============ Source assertions ============ */
 check('newGame initializes drawnFromPile:false', serverSrc.includes('drawnId: null, drawnFromPile: false'));
 check('applyDraw derives the flag from the source', fnBody(serverSrc, 'function applyDraw', 'applyDraw').includes("game.drawnFromPile = source !== 'deck';"));
@@ -210,6 +303,22 @@ check('restore restores the flag', fnBody(serverSrc, 'function restoreSnapshot',
   const rw = fnBody(serverSrc, 'function resolveWindow', 'resolveWindow');
   check('knock winner never gets a drawnId (turn passes to nextSeat)', rw.includes('beginTurn(game, w.nextSeat') && !rw.includes('drawnId'));
 }
+
+/* ============ Readout (kind + taker) source assertions ============ */
+check('doFlip populates the readout as the flip', fnBody(serverSrc, 'function doFlip', 'doFlip').includes("game.lastDiscardKind = 'flip'") && fnBody(serverSrc, 'function doFlip', 'doFlip').includes('game.lastDiscard = game.flipCard'));
+check('flip timeout keeps the flip in the readout (no nulling)', !fnBody(serverSrc, 'function doFlip', 'doFlip').includes('game.lastDiscard = null'));
+check('flipKnock credits the taker', fnBody(serverSrc, 'function flipKnock', 'flipKnock').includes('game.lastDiscardTaker = seatIdx'));
+check('resolveMine credits the taker', fnBody(serverSrc, 'function resolveMine', 'resolveMine').includes('game.lastDiscardTaker = seatIdx'));
+check('resolveWindow credits the knock winner as taker', fnBody(serverSrc, 'function resolveWindow', 'resolveWindow').includes('game.lastDiscardTaker = winner'));
+check('applyDraw flip take credits the taker', fnBody(serverSrc, 'function applyDraw', 'applyDraw').includes('game.lastDiscardTaker = seatIdx'));
+check('doDiscard switches the readout and clears the taker',
+  fnBody(serverSrc, 'function doDiscard', 'doDiscard').includes("game.lastDiscardKind = 'discard'") && fnBody(serverSrc, 'function doDiscard', 'doDiscard').includes('game.lastDiscardTaker = null'));
+check('startRound resets the readout fields', fnBody(serverSrc, 'function startRound', 'startRound').includes('game.lastDiscardTaker = null') && fnBody(serverSrc, 'function startRound', 'startRound').includes('game.lastDiscardKind = null'));
+check('view exposes kind + taker name next to lastDiscard',
+  serverSrc.includes('lastDiscardKind: game.lastDiscardKind || null') && serverSrc.includes('lastDiscardTaker: game.lastDiscardTaker != null'));
+check('snapshot carries the readout fields', fnBody(serverSrc, 'function snapshotGame', 'snapshotGame').includes('lastDiscardTaker: game.lastDiscardTaker') && fnBody(serverSrc, 'function snapshotGame', 'snapshotGame').includes('lastDiscardKind: game.lastDiscardKind'));
+check('client renders the FLIP CARD label switch', html.includes("g.lastDiscardKind === 'flip' ? 'FLIP CARD' : 'LAST DISCARDED'"));
+check('client renders the Taken-by line', html.includes("g.lastDiscardTaker ? 'Taken by ' + g.lastDiscardTaker : ''") && html.includes('id="lastdiscby"') && html.includes('id="lastdisclab"'));
 
 /* ============ Layout FIX A — frost-band clearance ============ */
 {
@@ -231,8 +340,8 @@ check('restore restores the flag', fnBody(serverSrc, 'function restoreSnapshot',
   check('FIX B: status sits directly above the deck/discard row in flow', order[0] > 0 && order[1] > order[0]);
 }
 
-check('client marker bumped', html.includes('bertha-client: select-laydown-v7-shakebake'));
-check('service-worker cache bumped to bertha-shell-v8', sw.includes("const CACHE = 'bertha-shell-v8';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v8-takenby'));
+check('service-worker cache bumped to bertha-shell-v9', sw.includes("const CACHE = 'bertha-shell-v9';"));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL PASS');
 process.exit(failures ? 1 : 0);

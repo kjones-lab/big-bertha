@@ -338,7 +338,7 @@ const R = (a, b) => a + Math.random() * (b - a);
 function newGame(room) {
   const game = {
     room, mode: room.mode, round: 1, dealer: crypto.randomInt(4), phase: 'arrange',
-    seats: room.seats, deck: [], discardPile: [], lastDiscard: null, flipCard: null,
+    seats: room.seats, deck: [], discardPile: [], lastDiscard: null, lastDiscardTaker: null, lastDiscardKind: null, flipId: null, flipCard: null,
     turn: -1, stage: null, playsLeft: 0, laidThisTurn: false, drawnId: null, drawnFromPile: false, mustDeck: false,
     window: null, outSeat: -1, timers: [], track: { takes: {}, knockInterest: {}, discards: [] },
     snapshots: [], ended: false,
@@ -357,6 +357,9 @@ function startRound(game) {
   game.deck = buildDeck();
   game.discardPile = [];
   game.lastDiscard = null;
+  game.lastDiscardTaker = null;
+  game.lastDiscardKind = null;
+  game.flipId = null;
   game.flipCard = null;
   game.window = null;
   game.outSeat = -1;
@@ -385,6 +388,13 @@ function doFlip(game) {
     if (c.joker) { game.deck.splice(crypto.randomInt(game.deck.length + 1), 0, c); continue; }
     game.flipCard = c; break;
   }
+  // the flip card populates the readout immediately, labelled as the flip
+  if (game.flipCard) {
+    game.lastDiscard = game.flipCard;
+    game.lastDiscardKind = 'flip';
+    game.lastDiscardTaker = null;
+    game.flipId = game.flipCard.id;
+  }
   game.phase = 'flip';
   broadcastRoom(game.room);
   // bot flip-race decisions
@@ -402,7 +412,7 @@ function doFlip(game) {
     // nobody knocked: player left of dealer chooses flip card or deck
     const first = (game.dealer + 1) % 4;
     game.discardPile.push(game.flipCard);
-    game.lastDiscard = null;
+    // the readout keeps showing the flip card while it sits as the pile top
     const fc = game.flipCard; game.flipCard = null;
     beginTurn(game, first, { canTakeFlip: fc });
     broadcastRoom(game.room);
@@ -413,6 +423,7 @@ function flipKnock(game, seatIdx) {
   const s = game.seats[seatIdx];
   const c = game.flipCard; game.flipCard = null;
   s.hand.push(c);
+  if (game.lastDiscard && game.lastDiscard.id === c.id) game.lastDiscardTaker = seatIdx;
   trackTake(game, seatIdx, c);
   beginTurn(game, seatIdx, { drawnId: c.id, drawnFromPile: true });
   broadcastRoom(game.room);
@@ -479,6 +490,7 @@ function resolveMine(game, seatIdx) {
   w.resolved = true;
   const s = game.seats[seatIdx];
   s.hand.push(w.card);
+  if (game.lastDiscard && game.lastDiscard.id === w.card.id) game.lastDiscardTaker = seatIdx;
   trackTake(game, seatIdx, w.card);
   game.window = null;
   beginTurn(game, seatIdx, { drawnId: w.card.id, drawnFromPile: true });
@@ -499,6 +511,7 @@ function resolveWindow(game) {
   if (winner >= 0) {
     const s = game.seats[winner];
     s.hand.push(w.card);
+    if (game.lastDiscard && game.lastDiscard.id === w.card.id) game.lastDiscardTaker = winner;
     trackTake(game, winner, w.card);
     if (game.deck.length) s.hand.push(game.deck.pop()); // penalty card
     beginTurn(game, w.nextSeat, { mustDeck: true });
@@ -530,6 +543,8 @@ function doDiscard(game, seatIdx, cardId) {
   s.hand.splice(idx, 1);
   game.discardPile.push(card);
   game.lastDiscard = card;
+  game.lastDiscardKind = 'discard';
+  game.lastDiscardTaker = null;
   game.track.discards.push({ rank: card.rank, suit: card.suit, joker: card.joker, by: seatIdx });
   if (!s.hand.length) { endRound(game, seatIdx); return true; }
   openWindow(game, card, seatIdx);
@@ -566,13 +581,24 @@ function applyDraw(game, seatIdx, source) {
   if (source === 'flip') {
     if (!game.flipAvailable) return false;
     card = game.flipAvailable; game.flipAvailable = null;
+    if (game.lastDiscard && game.lastDiscard.id === card.id) game.lastDiscardTaker = seatIdx;
     // flip card also sits on top of the discard pile seed; remove it from there
     const di = game.discardPile.findIndex(c => c.id === card.id);
     if (di >= 0) game.discardPile.splice(di, 1);
   } else if (source === 'discard') {
     if (game.mustDeck || !game.discardPile.length) return false;
     card = game.discardPile.pop();
-    if (game.lastDiscard && game.lastDiscard.id === card.id) game.lastDiscard = game.discardPile[game.discardPile.length - 1] || game.lastDiscard;
+    if (game.lastDiscard && game.lastDiscard.id === card.id) {
+      game.lastDiscard = game.discardPile[game.discardPile.length - 1] || game.lastDiscard;
+      if (game.lastDiscard.id === card.id) {
+        // the readout still shows the taken card (pile emptied): credit the taker
+        game.lastDiscardTaker = seatIdx;
+      } else {
+        // the readout fell back to an older card: it was not just taken
+        game.lastDiscardTaker = null;
+        game.lastDiscardKind = game.flipId != null && game.lastDiscard.id === game.flipId ? 'flip' : 'discard';
+      }
+    }
   } else {
     checkDeck(game);
     if (!game.deck.length) return false;
@@ -956,6 +982,8 @@ function viewFor(room, viewerIdx) {
       deckCount: game.deck.length,
       discardTop: cardPub(game.discardPile[game.discardPile.length - 1]),
       lastDiscard: cardPub(game.lastDiscard),
+      lastDiscardKind: game.lastDiscardKind || null,
+      lastDiscardTaker: game.lastDiscardTaker != null && room.seats[game.lastDiscardTaker] ? room.seats[game.lastDiscardTaker].name : null,
       flipCard: game.phase === 'flip' ? cardPub(game.flipCard) : null,
       flipAvailable: game.flipAvailable ? cardPub(game.flipAvailable) : null,
       seats: [0, 1, 2, 3].map(i => seatPub(room, i, reveal)),
@@ -1001,7 +1029,7 @@ function snapshotGame(game) {
   const snap = JSON.stringify({
     round: game.round, dealer: game.dealer, phase: game.phase, stage: game.stage, turn: game.turn,
     playsLeft: game.playsLeft, laidThisTurn: game.laidThisTurn, drawnId: game.drawnId, drawnFromPile: game.drawnFromPile, mustDeck: game.mustDeck,
-    flipAvailable: game.flipAvailable, deck: game.deck, discardPile: game.discardPile, lastDiscard: game.lastDiscard,
+    flipAvailable: game.flipAvailable, deck: game.deck, discardPile: game.discardPile, lastDiscard: game.lastDiscard, lastDiscardTaker: game.lastDiscardTaker, lastDiscardKind: game.lastDiscardKind, flipId: game.flipId,
     flipCard: game.flipCard, outSeat: game.outSeat, track: game.track,
     seats: game.seats.map(s => ({ hand: s.hand, down: s.down, piles: s.piles, ready: s.ready, total: s.total, roundScores: s.roundScores, jokersUsed: s.jokersUsed })),
   });
@@ -1013,7 +1041,7 @@ function restoreSnapshot(game) {
   if (!snap) return false;
   const d = JSON.parse(snap);
   clearGameTimers(game);
-  Object.assign(game, { round: d.round, dealer: d.dealer, phase: d.phase, stage: d.stage, turn: d.turn, playsLeft: d.playsLeft, laidThisTurn: d.laidThisTurn, drawnId: d.drawnId, drawnFromPile: !!d.drawnFromPile, mustDeck: d.mustDeck, flipAvailable: d.flipAvailable, deck: d.deck, discardPile: d.discardPile, lastDiscard: d.lastDiscard, flipCard: d.flipCard, outSeat: d.outSeat, track: d.track, window: null });
+  Object.assign(game, { round: d.round, dealer: d.dealer, phase: d.phase, stage: d.stage, turn: d.turn, playsLeft: d.playsLeft, laidThisTurn: d.laidThisTurn, drawnId: d.drawnId, drawnFromPile: !!d.drawnFromPile, mustDeck: d.mustDeck, flipAvailable: d.flipAvailable, deck: d.deck, discardPile: d.discardPile, lastDiscard: d.lastDiscard, lastDiscardTaker: d.lastDiscardTaker != null ? d.lastDiscardTaker : null, lastDiscardKind: d.lastDiscardKind || null, flipId: d.flipId != null ? d.flipId : null, flipCard: d.flipCard, outSeat: d.outSeat, track: d.track, window: null });
   d.seats.forEach((ss, i) => { const s = game.seats[i]; s.hand = ss.hand; s.down = ss.down; s.piles = ss.piles; s.ready = ss.ready; s.total = ss.total; s.roundScores = ss.roundScores; s.jokersUsed = ss.jokersUsed; });
   if (game.phase === 'turn' && seatBotControlled(game.seats[game.turn])) botTakeTurn(game, game.turn);
   if (game.phase === 'arrange') later(game, R(800, 1600), () => maybeFlip(game));

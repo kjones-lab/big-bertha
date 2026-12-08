@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v7-shakebake -->
+<!-- bertha-client: select-laydown-v8-takenby -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -117,6 +117,7 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 #lastdisc{min-width:92px; background:rgba(0,0,0,.35); border:1px solid rgba(242,177,52,.3); border-radius:12px; padding:8px 10px; text-align:center;}
 #lastdisc .lab{font-size:9px; letter-spacing:1.5px; opacity:.75; font-weight:800;}
 #lastdisc .val{font-size:30px; font-weight:900; line-height:1.1;}
+#lastdiscby{font-size:11px; font-weight:700; color:var(--gold); opacity:.85; min-height:14px; margin-top:2px;}
 #readyBtn{position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:20; font-size:22px; padding:18px 34px; border-radius:999px; background:linear-gradient(180deg,var(--gold),var(--gold2)); color:var(--ink); border:2px solid #7a5200; box-shadow:0 6px 0 #7a5200, 0 12px 26px rgba(0,0,0,.5); display:none;}
 #readyBtn.on{display:block; animation:pulse 1.6s infinite;}
 @keyframes pulse{0%,100%{transform:translate(-50%,-50%) scale(1)}50%{transform:translate(-50%,-50%) scale(1.05)}}
@@ -267,7 +268,7 @@ a{color:var(--gold);}
   <div id="midrow">
     <div class="stackcol"><div class="lab">DECK</div><div id="deckslot"></div><div class="muted" id="deckcount"></div></div>
     <div class="stackcol"><div class="lab">DISCARD</div><div id="discardslot"></div></div>
-    <div id="lastdisc"><div class="lab">LAST DISCARDED</div><div class="val" id="lastdiscval">—</div></div>
+    <div id="lastdisc"><div class="lab" id="lastdisclab">LAST DISCARDED</div><div class="val" id="lastdiscval">—</div><div id="lastdiscby"></div></div>
   </div>
   <div id="actions"></div>
   <div id="selcount"><span id="selcountTxt"></span><button id="btnClearSel" type="button">✕ Clear</button></div>
@@ -663,6 +664,8 @@ function renderGame() {
   else { const ph = cardEl(null, { big: true }); ph.style.opacity = '.35'; $('discardslot').appendChild(ph); }
   $('lastdiscval').textContent = cardText(g.lastDiscard);
   $('lastdiscval').style.color = cardColor(g.lastDiscard);
+  $('lastdisclab').textContent = g.lastDiscardKind === 'flip' ? 'FLIP CARD' : 'LAST DISCARDED';
+  $('lastdiscby').textContent = g.lastDiscardTaker ? 'Taken by ' + g.lastDiscardTaker : '';
   renderHand(g);
   renderActions(g, me);
   renderCoach(g, me);

@@ -1,0 +1,1318 @@
+'use strict';
+/* Big Bertha — server-authoritative 4-player card game.
+   Single file server: HTTP static + PWA, WebSocket realtime, JSON store on DATA_DIR. */
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { WebSocketServer } = require('ws');
+
+const PORT = process.env.PORT || 3000;
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const PUBLIC = path.join(__dirname, 'public');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const STORE_FILE = path.join(DATA_DIR, 'store.json');
+
+/* ---------------- Store: accounts / records / rank ---------------- */
+let store = { accounts: {}, tokens: {}, transferCodes: {} };
+try {
+  const raw = fs.readFileSync(STORE_FILE, 'utf8');
+  const parsed = JSON.parse(raw);
+  if (parsed && parsed.accounts) store = parsed;
+} catch (e) { /* fresh store */ }
+let saveTimer = null;
+function saveStore() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try { fs.writeFileSync(STORE_FILE, JSON.stringify(store)); } catch (e) { console.error('store save failed', e.message); }
+  }, 250);
+}
+const USERNAME_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function genUsername() {
+  let u;
+  do { u = ''; for (let i = 0; i < 8; i++) u += USERNAME_CHARS[crypto.randomInt(USERNAME_CHARS.length)]; }
+  while (store.accounts[u]);
+  return u;
+}
+function newStats() {
+  return { games: 0, first: 0, second: 0, third: 0, fourth: 0, lifetimePoints: 0, lowestGame: null, highestGame: null, highestRound: null, jokersUsed: 0 };
+}
+function createAccount(screenName) {
+  const username = genUsername();
+  const token = crypto.randomBytes(24).toString('hex');
+  const acct = { username, token, screenName: screenName || 'Player', rank: 0, createdAt: Date.now(), stats: { single: newStats(), multi: newStats() } };
+  store.accounts[username] = acct;
+  store.tokens[token] = username;
+  saveStore();
+  return acct;
+}
+function accountByToken(token) {
+  if (!token) return null;
+  const u = store.tokens[token];
+  return u ? store.accounts[u] : null;
+}
+function publicStats(acct) { return { username: acct.username, screenName: acct.screenName, rank: acct.rank, stats: acct.stats }; }
+
+/* ---------------- Cards & rules engine ---------------- */
+const SUITS = ['s', 'h', 'd', 'c']; // spades hearts diamonds clubs
+let cardSeq = 1;
+function buildDeck() {
+  const cards = [];
+  for (let d = 0; d < 2; d++)
+    for (const s of SUITS)
+      for (let r = 1; r <= 13; r++) cards.push({ id: cardSeq++, rank: r, suit: s, joker: false });
+  for (let j = 0; j < 4; j++) cards.push({ id: cardSeq++, rank: 0, suit: 'j', joker: true });
+  return shuffle(cards);
+}
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+function cardPoints(c) { if (c.joker) return 50; if (c.rank === 1) return 20; if (c.rank >= 11) return 10; return c.rank; }
+function handPoints(hand) { return hand.reduce((t, c) => t + cardPoints(c), 0); }
+const CONTRACTS = [
+  [{ t: 'set' }, { t: 'set' }],
+  [{ t: 'set' }, { t: 'run' }],
+  [{ t: 'run' }, { t: 'run' }],
+  [{ t: 'set' }, { t: 'set' }, { t: 'set' }],
+  [{ t: 'set' }, { t: 'set' }, { t: 'run' }],
+  [{ t: 'set' }, { t: 'run' }, { t: 'run' }],
+  [{ t: 'run' }, { t: 'run' }, { t: 'run' }],
+];
+const CONTRACT_LABEL = ['2 sets of 3', 'a set of 3 + a run of 4', '2 runs of 4', '3 sets of 3', '2 sets of 3 + a run of 4', 'a set of 3 + 2 runs of 4', '3 runs of 4'];
+function groupSize(spec) { return spec.t === 'set' ? 3 : 4; }
+
+/* A group is an array of cards. For runs we also compute slot assignment:
+   returns array of {id, as} (as = represented rank 1..14, 14 = high ace) or null. */
+function setAssignment(cards) {
+  if (cards.length !== 3) return null;
+  const nats = cards.filter(c => !c.joker);
+  if (!nats.length) return null;
+  const rank = nats[0].rank;
+  if (!nats.every(c => c.rank === rank)) return null;
+  return cards.map(c => ({ id: c.id, as: rank }));
+}
+function runAssignment(cards) {
+  if (cards.length !== 4) return null;
+  const nats = cards.filter(c => !c.joker);
+  if (!nats.length) return null;
+  const suit = nats[0].suit;
+  if (!nats.every(c => c.suit === suit)) return null;
+  // try every window lo..lo+3 within 1..14; naturals map rank->as (ace: 1 or 14)
+  const options = nats.map(c => (c.rank === 1 ? [1, 14] : [c.rank]));
+  for (let lo = 1; lo <= 11; lo++) {
+    const hi = lo + 3;
+    // assign naturals greedily: each natural must fit a distinct slot in window
+    const used = new Set();
+    const placed = new Map();
+    let ok = true;
+    for (let i = 0; i < nats.length; i++) {
+      const fit = options[i].filter(v => v >= lo && v <= hi && !used.has(v));
+      if (!fit.length) { ok = false; break; }
+      used.add(fit[0]); placed.set(nats[i].id, fit[0]);
+    }
+    if (!ok) continue;
+    // verify a full assignment exists via simple backtrack (small n)
+    if (!assignBacktrack(nats, options, lo, hi)) continue;
+    const finalMap = assignBacktrack(nats, options, lo, hi);
+    const jokers = cards.filter(c => c.joker);
+    const freeSlots = [];
+    for (let v = lo; v <= hi; v++) if (![...finalMap.values()].includes(v)) freeSlots.push(v);
+    const out = [];
+    for (const c of cards) {
+      if (c.joker) out.push({ id: c.id, as: freeSlots.shift() });
+      else out.push({ id: c.id, as: finalMap.get(c.id) });
+    }
+    out.sort((a, b) => a.as - b.as);
+    return out;
+  }
+  return null;
+}
+function assignBacktrack(nats, options, lo, hi) {
+  const used = new Set(); const map = new Map();
+  function bt(i) {
+    if (i === nats.length) return true;
+    for (const v of options[i]) {
+      if (v < lo || v > hi || used.has(v)) continue;
+      used.add(v); map.set(nats[i].id, v);
+      if (bt(i + 1)) return true;
+      used.delete(v); map.delete(nats[i].id);
+    }
+    return false;
+  }
+  return bt(0) ? map : null;
+}
+function groupAssignment(cards, type) { return type === 'set' ? setAssignment(cards) : runAssignment(cards); }
+
+/* Find all ways to satisfy the contract from a hand (for AI + tutorial hints).
+   Returns list of groupings; each grouping = [{type, cards:[card], assign:[{id,as}]}]. */
+function findGroupings(hand, contract) {
+  const results = [];
+  const byId = new Map(hand.map(c => [c.id, c]));
+  function combos(arr, k, start, cur, out) {
+    if (cur.length === k) { out.push(cur.slice()); return; }
+    for (let i = start; i < arr.length; i++) { cur.push(arr[i]); combos(arr, k, i + 1, cur, out); cur.pop(); }
+  }
+  // candidate pools are pre-filtered by rank (sets) or suit (runs) so a fat
+  // hand cannot explode the search combinatorially
+  function candidatesFor(spec, avail) {
+    const jokers = avail.filter(c => c.joker);
+    const pools = [];
+    if (spec.t === 'set') {
+      const ranks = [...new Set(avail.filter(c => !c.joker).map(c => c.rank))];
+      for (const r of ranks) pools.push([...avail.filter(c => !c.joker && c.rank === r), ...jokers]);
+    } else {
+      for (const s of SUITS) pools.push([...avail.filter(c => !c.joker && c.suit === s), ...jokers]);
+    }
+    const out = [];
+    for (const pool of pools) combos(pool, groupSize(spec), 0, [], out);
+    return out;
+  }
+  function search(specIdx, usedIds, groups) {
+    if (results.length >= 24) return;
+    if (specIdx === contract.length) { results.push(groups.slice()); return; }
+    const spec = contract[specIdx];
+    const avail = hand.filter(c => !usedIds.has(c.id));
+    const cand = candidatesFor(spec, avail);
+    for (const g of cand) {
+      const assign = groupAssignment(g, spec.t);
+      if (!assign) continue;
+      g.forEach(c => usedIds.add(c.id));
+      groups.push({ type: spec.t, cards: g, assign });
+      search(specIdx + 1, usedIds, groups);
+      groups.pop();
+      g.forEach(c => usedIds.delete(c.id));
+    }
+  }
+  // order specs so runs/sets both get tried; contract order is fine
+  search(0, new Set(), []);
+  // dedupe identical groupings (same groups regardless of order)
+  const seen = new Set(); const uniq = [];
+  for (const g of results) {
+    const key = g.map(gr => gr.assign.map(a => a.id + ':' + a.as).sort().join(',')).sort().join('|');
+    if (!seen.has(key)) { seen.add(key); uniq.push(g); }
+  }
+  return uniq;
+}
+function validateGrouping(hand, contract, groups) {
+  // groups: [{type, cardIds:[..]}] in any order; must match contract multiset exactly
+  if (!Array.isArray(groups) || groups.length !== contract.length) return null;
+  const specCounts = { set: 0, run: 0 };
+  contract.forEach(s => specCounts[s.t]++);
+  const used = new Set();
+  const out = [];
+  for (const g of groups) {
+    if (!g || (g.type !== 'set' && g.type !== 'run')) return null;
+    if (specCounts[g.type] <= 0) return null;
+    specCounts[g.type]--;
+    if (!Array.isArray(g.cardIds) || g.cardIds.length !== (g.type === 'set' ? 3 : 4)) return null;
+    const cards = [];
+    for (const id of g.cardIds) {
+      if (used.has(id)) return null;
+      const c = hand.find(x => x.id === id);
+      if (!c) return null;
+      used.add(id); cards.push(c);
+    }
+    const assign = groupAssignment(cards, g.type);
+    if (!assign) return null;
+    out.push({ type: g.type, cards, assign });
+  }
+  return out;
+}
+
+/* Pile plays: enumerate legal plays of one hand card onto a pile.
+   Returns list of play descriptors:
+   {kind:'set-add'} | {kind:'run-extend', as} | {kind:'run-replace', jokerId, newAs|null-options} */
+function pilePlaysFor(card, pile) {
+  const plays = [];
+  if (pile.type === 'set') {
+    if (card.joker || card.rank === pile.rank) plays.push({ kind: 'set-add' });
+    return plays;
+  }
+  // run pile: entries sorted by as; each entry {id, as, moves, joker}
+  const entries = pile.entries;
+  const lo = entries[0].as, hi = entries[entries.length - 1].as;
+  if (card.joker) {
+    if (lo - 1 >= 1) plays.push({ kind: 'run-extend', as: lo - 1 });
+    if (hi + 1 <= 14) plays.push({ kind: 'run-extend', as: hi + 1 });
+    return plays;
+  }
+  if (card.suit !== pile.suit) return plays;
+  const asOpts = card.rank === 1 ? [1, 14] : [card.rank];
+  for (const as of asOpts) {
+    if (as === lo - 1 || as === hi + 1) plays.push({ kind: 'run-extend', as });
+    const jEntry = entries.find(e => e.joker && e.as === as);
+    if (jEntry && jEntry.moves < 3) {
+      // joker can be repositioned only to an end slot (after removal the run stays contiguous)
+      const opts = [];
+      if (lo - 1 >= 1) opts.push(lo - 1);
+      if (hi + 1 <= 14) opts.push(hi + 1);
+      if (opts.length) plays.push({ kind: 'run-replace', jokerId: jEntry.id, jokerNewAsOptions: opts });
+    }
+  }
+  return plays;
+}
+
+/* ---------------- Rooms & game state ---------------- */
+const BOT_NAMES = ['Toothless Darryl', 'Betsy Bear', 'Billy Bob', 'Han Slav', 'Peg-Leg Pete', 'Mama June Bug', 'Big Earl', 'Tammy Two-Shoes', 'Skeeter Ray', 'Dolly Llama', 'Uncle Rico', 'Pam the Hammer'];
+const rooms = new Map(); // code -> room
+const acctRoom = new Map(); // username -> room
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+function genCode() {
+  let c;
+  do { c = ''; for (let i = 0; i < 4; i++) c += CODE_CHARS[crypto.randomInt(CODE_CHARS.length)]; } while (rooms.has(c));
+  return c;
+}
+function pickBotNames(n, taken) {
+  const pool = shuffle(BOT_NAMES.filter(x => !taken.includes(x)));
+  return pool.slice(0, n);
+}
+function makeSeat(opts) {
+  return {
+    acct: opts.acct || null, name: opts.name, isBot: !!opts.isBot,
+    ws: null, connected: !!opts.isBot, quit: false, dropped: false, rematch: false,
+    hand: [], down: false, ready: false, total: 0, roundScores: [], jokersUsed: 0, nextFlag: false,
+  };
+}
+function seatBotControlled(seat) { return seat.isBot || !seat.connected || seat.quit; }
+function makeRoom(code, isPublic, mode) {
+  return { code, public: !!isPublic, mode: mode || 'multi', phase: 'lobby', seats: [], hostSeat: 0, game: null, chat: [], createdAt: Date.now() };
+}
+function boardPiles(game) {
+  const piles = [];
+  game.seats.forEach((s, i) => s.piles.forEach(p => piles.push({ ...p, owner: i })));
+  return piles;
+}
+function clearGameTimers(game) { (game.timers || []).forEach(clearTimeout); game.timers = []; }
+const SPEED = process.env.BERTHA_FAST ? 0.04 : 1; // test-only pacing accelerator
+function later(game, ms, fn) { const t = setTimeout(() => { try { fn(); } catch (e) { console.error('timer error', e); } }, ms * SPEED); game.timers.push(t); return t; }
+const R = (a, b) => a + Math.random() * (b - a);
+
+function newGame(room) {
+  const game = {
+    room, mode: room.mode, round: 1, dealer: crypto.randomInt(4), phase: 'arrange',
+    seats: room.seats, deck: [], discardPile: [], lastDiscard: null, flipCard: null,
+    turn: -1, stage: null, playsLeft: 0, laidThisTurn: false, drawnId: null, mustDeck: false,
+    window: null, outSeat: -1, timers: [], track: { takes: {}, knockInterest: {}, discards: [] },
+    snapshots: [], ended: false,
+  };
+  game.seats.forEach(s => { s.total = 0; s.roundScores = []; s.jokersUsed = 0; s.quit = s.quit && false; s.rematch = false; });
+  return game;
+}
+function startGame(room) {
+  room.game = newGame(room);
+  room.phase = 'game';
+  startRound(room.game);
+  broadcastRoom(room);
+}
+function startRound(game) {
+  clearGameTimers(game);
+  game.deck = buildDeck();
+  game.discardPile = [];
+  game.lastDiscard = null;
+  game.flipCard = null;
+  game.window = null;
+  game.outSeat = -1;
+  game.phase = 'arrange';
+  game.stage = null;
+  if (game.round > 1) game.dealer = (game.dealer + 1) % 4;
+  game.seats.forEach(s => {
+    s.hand = game.deck.splice(0, 11);
+    s.down = false; s.piles = []; s.ready = seatBotControlled(s);
+  });
+  game.track = { takes: {}, knockInterest: {}, discards: [] };
+  // bots "ready" after a human-like beat
+  later(game, R(1200, 3000), () => { if (game.phase === 'arrange') maybeFlip(game); });
+}
+function allHumansReady(game) {
+  return game.seats.every(s => seatBotControlled(s) || s.ready);
+}
+function maybeFlip(game) {
+  if (game.phase !== 'arrange' || !allHumansReady(game)) return;
+  doFlip(game);
+}
+function doFlip(game) {
+  // a joker may never be the opener: shuffle it back and flip again
+  for (let guard = 0; guard < 60; guard++) {
+    const c = game.deck.pop();
+    if (c.joker) { game.deck.splice(crypto.randomInt(game.deck.length + 1), 0, c); continue; }
+    game.flipCard = c; break;
+  }
+  game.phase = 'flip';
+  broadcastRoom(game.room);
+  // bot flip-race decisions
+  game.seats.forEach((s, i) => {
+    if (!seatBotControlled(s) || s.isBot === false && !s.quit && s.connected) { /* human-driven */ }
+    if (seatBotControlled(s)) {
+      later(game, R(500, 2900), () => {
+        if (game.phase !== 'flip') return;
+        if (assessClaim(game, i, game.flipCard, 'flip')) flipKnock(game, i);
+      });
+    }
+  });
+  later(game, 7000, () => {
+    if (game.phase !== 'flip') return;
+    // nobody knocked: player left of dealer chooses flip card or deck
+    const first = (game.dealer + 1) % 4;
+    game.discardPile.push(game.flipCard);
+    game.lastDiscard = null;
+    const fc = game.flipCard; game.flipCard = null;
+    beginTurn(game, first, { canTakeFlip: fc });
+    broadcastRoom(game.room);
+  });
+}
+function flipKnock(game, seatIdx) {
+  if (game.phase !== 'flip') return;
+  const s = game.seats[seatIdx];
+  const c = game.flipCard; game.flipCard = null;
+  s.hand.push(c);
+  trackTake(game, seatIdx, c);
+  beginTurn(game, seatIdx, { drawnId: c.id });
+  broadcastRoom(game.room);
+}
+function trackTake(game, seat, card) {
+  (game.track.takes[seat] = game.track.takes[seat] || []).push({ rank: card.rank, suit: card.suit, joker: card.joker });
+}
+function beginTurn(game, seatIdx, opts = {}) {
+  game.phase = 'turn';
+  game.turn = seatIdx;
+  game.playsLeft = 3;
+  game.laidThisTurn = false;
+  game.drawnId = opts.drawnId || null;
+  game.mustDeck = !!opts.mustDeck;
+  game.flipAvailable = opts.canTakeFlip || null;
+  game.stage = opts.drawnId ? 'act' : 'draw';
+  const s = game.seats[seatIdx];
+  if (seatBotControlled(s)) botTakeTurn(game, seatIdx);
+}
+function currentContract(game) { return CONTRACTS[game.round - 1]; }
+
+function openWindow(game, card, discarder) {
+  game.phase = 'window';
+  const nextSeat = (discarder + 1) % 4;
+  game.window = { card, discarder, nextSeat, knocks: new Map(), resolved: false, endsAt: Date.now() + 5000 };
+  broadcastRoom(game.room);
+  // bot decisions
+  game.seats.forEach((s, i) => {
+    if (i === discarder || !seatBotControlled(s)) return;
+    if (i === nextSeat) {
+      later(game, R(800, 2000), () => {
+        if (!game.window || game.window.resolved) return;
+        if (assessClaim(game, i, card, 'mine')) resolveMine(game, i);
+      });
+    } else if (!s.down) {
+      later(game, R(700, 4000), () => {
+        if (!game.window || game.window.resolved) return;
+        if (assessClaim(game, i, card, 'knock')) registerKnock(game, i);
+      });
+    }
+  });
+  later(game, 5000, () => {
+    if (!game.window || game.window.resolved) return;
+    resolveWindow(game);
+  });
+}
+function registerKnock(game, seatIdx) {
+  const w = game.window;
+  if (!w || w.resolved || game.phase !== 'window') return false;
+  if (seatIdx === w.discarder || seatIdx === w.nextSeat) return false;
+  const kSeat = game.seats[seatIdx];
+  if (kSeat.down && seatBotControlled(kSeat)) return false; // down AI never knock; down humans still may
+  if (!w.knocks.has(seatIdx)) {
+    w.knocks.set(seatIdx, Date.now());
+    (game.track.knockInterest[seatIdx] = game.track.knockInterest[seatIdx] || []).push({ rank: w.card.rank, suit: w.card.suit, joker: w.card.joker });
+    broadcastRoom(game.room);
+  }
+  return true;
+}
+function resolveMine(game, seatIdx) {
+  const w = game.window;
+  if (!w || w.resolved) return;
+  w.resolved = true;
+  const s = game.seats[seatIdx];
+  s.hand.push(w.card);
+  trackTake(game, seatIdx, w.card);
+  game.window = null;
+  beginTurn(game, seatIdx, { drawnId: w.card.id });
+  broadcastRoom(game.room);
+}
+function resolveWindow(game) {
+  const w = game.window;
+  if (!w || w.resolved) return;
+  w.resolved = true;
+  // clockwise priority from the discarder
+  let winner = -1;
+  for (let step = 1; step <= 3; step++) {
+    const idx = (w.discarder + step) % 4;
+    if (idx === w.nextSeat) continue;
+    if (w.knocks.has(idx)) { winner = idx; break; }
+  }
+  game.window = null;
+  if (winner >= 0) {
+    const s = game.seats[winner];
+    s.hand.push(w.card);
+    trackTake(game, winner, w.card);
+    if (game.deck.length) s.hand.push(game.deck.pop()); // penalty card
+    beginTurn(game, w.nextSeat, { mustDeck: true });
+  } else {
+    beginTurn(game, w.nextSeat, {});
+  }
+  broadcastRoom(game.room);
+}
+function checkDeck(game) {
+  if (!game.deck.length && game.discardPile.length > 1) {
+    const top = game.discardPile.pop();
+    game.deck = shuffle(game.discardPile);
+    game.discardPile = [top];
+  }
+}
+function doDiscard(game, seatIdx, cardId) {
+  const s = game.seats[seatIdx];
+  const idx = s.hand.findIndex(c => c.id === cardId);
+  if (idx < 0) return false;
+  const card = s.hand[idx];
+  // may not re-discard the card just picked up unless holding the duplicate copy
+  if (game.drawnId === cardId) {
+    const dup = s.hand.some(c => c.id !== cardId && !c.joker && !card.joker && c.rank === card.rank && c.suit === card.suit)
+      || (card.joker && s.hand.some(c => c.id !== cardId && c.joker));
+    if (!dup) return false;
+  }
+  s.hand.splice(idx, 1);
+  game.discardPile.push(card);
+  game.lastDiscard = card;
+  game.track.discards.push({ rank: card.rank, suit: card.suit, joker: card.joker, by: seatIdx });
+  if (!s.hand.length) { endRound(game, seatIdx); return true; }
+  openWindow(game, card, seatIdx);
+  return true;
+}
+function endRound(game, outSeat) {
+  clearGameTimers(game);
+  game.phase = 'roundEnd';
+  game.outSeat = outSeat;
+  game.window = null;
+  game.seats.forEach((s, i) => {
+    const pts = i === outSeat ? 0 : handPoints(s.hand);
+    s.roundScores[game.round - 1] = pts;
+    s.total += pts;
+  });
+  broadcastRoom(game.room);
+  later(game, 14000, () => advanceRound(game));
+}
+function advanceRound(game) {
+  if (game.phase !== 'roundEnd') return;
+  if (game.round >= (game.mode === 'tutorial' ? 2 : 7)) { endGame(game); return; }
+  game.round++;
+  startRound(game);
+  broadcastRoom(game.room);
+}
+
+/* ---------------- Actions (shared by humans and bots) ---------------- */
+let pileSeq = 1;
+function findPile(game, pileId) { return boardPiles(game).find(p => p.id === pileId) || null; }
+function applyDraw(game, seatIdx, source) {
+  const s = game.seats[seatIdx];
+  if (game.phase !== 'turn' || game.turn !== seatIdx || game.stage !== 'draw') return false;
+  let card = null;
+  if (source === 'flip') {
+    if (!game.flipAvailable) return false;
+    card = game.flipAvailable; game.flipAvailable = null;
+    // flip card also sits on top of the discard pile seed; remove it from there
+    const di = game.discardPile.findIndex(c => c.id === card.id);
+    if (di >= 0) game.discardPile.splice(di, 1);
+  } else if (source === 'discard') {
+    if (game.mustDeck || !game.discardPile.length) return false;
+    card = game.discardPile.pop();
+    if (game.lastDiscard && game.lastDiscard.id === card.id) game.lastDiscard = game.discardPile[game.discardPile.length - 1] || game.lastDiscard;
+  } else {
+    checkDeck(game);
+    if (!game.deck.length) return false;
+    card = game.deck.pop();
+  }
+  s.hand.push(card);
+  game.drawnId = card.id;
+  game.stage = 'act';
+  if (source !== 'deck') trackTake(game, seatIdx, card);
+  return true;
+}
+function applyLaydown(game, seatIdx, groupsInput) {
+  const s = game.seats[seatIdx];
+  if (game.phase !== 'turn' || game.turn !== seatIdx || game.stage !== 'act' || s.down) return false;
+  const grouping = validateGrouping(s.hand, currentContract(game), groupsInput);
+  if (!grouping) return false;
+  const usedIds = new Set();
+  for (const g of grouping) {
+    const byId = new Map(g.cards.map(c => [c.id, c]));
+    const entries = g.assign.map(a => ({ card: byId.get(a.id), as: a.as, moves: 0 }));
+    entries.sort((a, b) => a.as - b.as);
+    const pile = { id: pileSeq++, type: g.type, entries };
+    if (g.type === 'set') pile.rank = g.assign[0].as;
+    else pile.suit = g.cards.find(c => !c.joker).suit;
+    s.piles.push(pile);
+    g.cards.forEach(c => { usedIds.add(c.id); if (c.joker) s.jokersUsed++; });
+  }
+  s.hand = s.hand.filter(c => !usedIds.has(c.id));
+  s.down = true;
+  game.laidThisTurn = true;
+  game.playsLeft = 0;
+  if (!s.hand.length) { endRound(game, seatIdx); }
+  return true;
+}
+function allPlaysFor(game, seatIdx) {
+  const s = game.seats[seatIdx];
+  const plays = [];
+  const piles = boardPiles(game);
+  for (const card of s.hand) {
+    for (const pile of piles) {
+      for (const p of pilePlaysFor(card, pileView(pile))) {
+        plays.push({ cardId: card.id, pileId: pile.id, ...p });
+      }
+    }
+  }
+  return plays;
+}
+function pileView(pile) {
+  // adapter so pilePlaysFor can read entries uniformly
+  return { type: pile.type, rank: pile.rank, suit: pile.suit, entries: pile.entries.map(e => ({ id: e.card.id, as: e.as, moves: e.moves, joker: e.card.joker })) };
+}
+function applyPilePlay(game, seatIdx, play) {
+  const s = game.seats[seatIdx];
+  if (game.phase !== 'turn' || game.turn !== seatIdx || game.stage !== 'act') return false;
+  if (!s.down || game.laidThisTurn || game.playsLeft <= 0) return false;
+  const ci = s.hand.findIndex(c => c.id === play.cardId);
+  if (ci < 0) return false;
+  const card = s.hand[ci];
+  const pile = findPile(game, play.pileId);
+  if (!pile) return false;
+  const legal = pilePlaysFor(card, pileView(pile));
+  const match = legal.find(p => p.kind === play.kind && (p.kind !== 'run-extend' || p.as === play.as) && (p.kind !== 'run-replace' || p.jokerId === play.jokerId));
+  if (!match) return false;
+  s.hand.splice(ci, 1);
+  if (card.joker) s.jokersUsed++;
+  if (match.kind === 'set-add') {
+    pile.entries.push({ card, as: pile.rank, moves: 0 });
+  } else if (match.kind === 'run-extend') {
+    pile.entries.push({ card, as: match.as, moves: 0 });
+    pile.entries.sort((a, b) => a.as - b.as);
+  } else if (match.kind === 'run-replace') {
+    const jIdx = pile.entries.findIndex(e => e.card.id === match.jokerId);
+    const jEntry = pile.entries[jIdx];
+    const newAs = (play.jokerNewAs && match.jokerNewAsOptions.includes(play.jokerNewAs)) ? play.jokerNewAs : match.jokerNewAsOptions[0];
+    pile.entries.splice(jIdx, 1);
+    pile.entries.push({ card, as: jEntry.as, moves: 0 });
+    pile.entries.push({ card: jEntry.card, as: newAs, moves: jEntry.moves + 1 });
+    pile.entries.sort((a, b) => a.as - b.as);
+  }
+  game.playsLeft--;
+  if (!s.hand.length) { endRound(game, seatIdx); }
+  return true;
+}
+
+/* ---------------- End of game: records & rank ---------------- */
+function placementMap(game) {
+  const totals = game.seats.map(s => s.total);
+  return totals.map(t => 1 + totals.filter(x => x < t).length);
+}
+function endGame(game) {
+  clearGameTimers(game);
+  game.phase = 'gameEnd';
+  game.ended = true;
+  const places = placementMap(game);
+  game.places = places;
+  const deltaByPlace = { 1: 2, 2: 1, 3: -1, 4: -2 };
+  if (game.mode !== 'tutorial') {
+    const modeKey = game.mode === 'single' ? 'single' : 'multi';
+    game.seats.forEach((s, i) => {
+      if (!s.acct) return;
+      const acct = store.accounts[s.acct];
+      if (!acct) return;
+      if (s.quit) return; // penalty already applied at quit time
+      if (!s.connected && !s.isBot) {
+        // dropped out: -2 rank, no record
+        acct.rank = Math.max(0, acct.rank - 2);
+        return;
+      }
+      const st = acct.stats[modeKey];
+      st.games++;
+      const place = places[i];
+      if (place === 1) st.first++; else if (place === 2) st.second++; else if (place === 3) st.third++; else st.fourth++;
+      st.lifetimePoints += s.total;
+      st.lowestGame = st.lowestGame === null ? s.total : Math.min(st.lowestGame, s.total);
+      st.highestGame = st.highestGame === null ? s.total : Math.max(st.highestGame, s.total);
+      const bestRound = Math.max(...s.roundScores.map(x => x || 0));
+      st.highestRound = st.highestRound === null ? bestRound : Math.max(st.highestRound, bestRound);
+      st.jokersUsed += s.jokersUsed;
+      acct.rank = Math.min(100, Math.max(0, acct.rank + (deltaByPlace[place] || 0)));
+    });
+    saveStore();
+  }
+  broadcastRoom(game.room);
+}
+function applyQuitPenalty(acctUsername) {
+  const acct = store.accounts[acctUsername];
+  if (acct) { acct.rank = Math.max(0, acct.rank - 2); saveStore(); }
+}
+
+/* ---------------- Bot AI ---------------- */
+function interestOf(game, seatIdx) {
+  const items = [...(game.track.takes[seatIdx] || []), ...(game.track.knockInterest[seatIdx] || [])];
+  return items;
+}
+function cardUsefulness(game, seatIdx, card) {
+  const s = game.seats[seatIdx];
+  if (card.joker) return 3;
+  if (s.down) {
+    const piles = boardPiles(game);
+    for (const p of piles) if (pilePlaysFor(card, pileView(p)).length) return 3;
+    return 0;
+  }
+  const hand2 = [...s.hand, card];
+  if (!findGroupings(s.hand, currentContract(game)).length && findGroupings(hand2, currentContract(game)).length) return 3;
+  let u = 0;
+  if (s.hand.some(c => !c.joker && c.rank === card.rank)) u = Math.max(u, 1.1);
+  if (s.hand.some(c => !c.joker && c.suit === card.suit && Math.abs(c.rank - card.rank) <= 2 && c.rank !== card.rank)) u = Math.max(u, 0.7);
+  return u;
+}
+function assessClaim(game, seatIdx, card, kind) {
+  const s = game.seats[seatIdx];
+  if (!card) return false;
+  if (kind === 'knock' && s.down) return false; // down AI never knocks
+  const u = cardUsefulness(game, seatIdx, card);
+  // a fat hand is a liability: a not-down player who keeps hoarding can never
+  // shed down to the contract. Only a laydown-completing card justifies a knock then.
+  if (kind === 'knock' && s.hand.length >= 13 && u < 3) return false;
+  const others = game.seats.filter((x, i) => i !== seatIdx);
+  const minOther = Math.min(...others.map(x => x.hand.length));
+  const endRisk = minOther <= 2 ? 1.0 : minOther <= 4 ? 0.6 : 0.3;
+  const cost = cardPoints(card) + (kind === 'knock' ? 9 : 0);
+  const exposure = cost * endRisk * (handPoints(s.hand) > 60 ? 1.3 : 1) / 10;
+  // denial: who would get the card free?
+  let freeSeat = -1;
+  if (kind === 'knock' && game.window) freeSeat = game.window.nextSeat;
+  if (kind === 'flip') freeSeat = (game.dealer + 1) % 4;
+  let denial = 0;
+  if (freeSeat >= 0 && freeSeat !== seatIdx) {
+    const totals = game.seats.map(x => x.total);
+    const leader = totals.indexOf(Math.min(...totals));
+    if (leader === freeSeat) {
+      const interest = interestOf(game, freeSeat);
+      const plausible = card.joker || interest.some(it => !it.joker && (it.rank === card.rank || (it.suit === card.suit && Math.abs(it.rank - card.rank) <= 2)));
+      if (plausible) denial = 1.6;
+    }
+  }
+  const burden = Math.max(0, s.hand.length - 11) * 0.35; // every extra card is dead weight
+  let score = u * 2 + denial - exposure - burden + R(-0.4, 0.4);
+  if (kind === 'knock' && game.round >= 5 && cardPoints(card) <= 4 && s.hand.length <= 12) score += 0.7; // cheap penalty-card gamble late
+  const threshold = kind === 'knock' ? 2.1 : kind === 'flip' ? 0.9 : 0.5;
+  return score > threshold;
+}
+function chooseBotGrouping(game, seatIdx) {
+  const s = game.seats[seatIdx];
+  const groupings = findGroupings(s.hand, currentContract(game));
+  if (!groupings.length) return null;
+  const boardRanks = new Set(), boardSuits = new Set();
+  boardPiles(game).forEach(p => { if (p.type === 'set') boardRanks.add(p.rank); else boardSuits.add(p.suit); });
+  let best = null, bestScore = -1e9;
+  for (const g of groupings) {
+    let score = 0;
+    const usedIds = new Set();
+    g.forEach(gr => gr.cards.forEach(c => usedIds.add(c.id)));
+    for (const gr of g) {
+      if (gr.type === 'set' && boardRanks.has(gr.assign[0].as)) score -= 4; // avoid duplicating the board
+      if (gr.type === 'run' && boardSuits.has(gr.cards.find(c => !c.joker).suit)) score -= 2;
+    }
+    // leftover extenders are valuable
+    const left = s.hand.filter(c => !usedIds.has(c.id));
+    for (const gr of g) {
+      if (gr.type === 'set') { if (left.some(c => !c.joker && c.rank === gr.assign[0].as)) score += 2; }
+      else {
+        const suit = gr.cards.find(c => !c.joker).suit;
+        const asVals = gr.assign.map(a => a.as);
+        if (left.some(c => !c.joker && c.suit === suit && (asVals.includes(c.rank - 1) || asVals.includes(c.rank + 1) || (c.rank === 1 && asVals.includes(13))))) score += 2;
+      }
+    }
+    score -= handPoints(left) / 20;
+    if (score > bestScore) { bestScore = score; best = g; }
+  }
+  return best;
+}
+function cardsInAnyGroup(hand, contract) {
+  // heuristic for bots: which cards belong to at least one valid single group
+  const inGroup = new Set();
+  const jokers = hand.filter(c => c.joker);
+  const needSet = contract.some(s => s.t === 'set');
+  const needRun = contract.some(s => s.t === 'run');
+  if (needSet) {
+    const byRank = {};
+    hand.filter(c => !c.joker).forEach(c => { (byRank[c.rank] = byRank[c.rank] || []).push(c); });
+    for (const r of Object.keys(byRank)) {
+      if (byRank[r].length + jokers.length >= 3 && byRank[r].length >= 1) {
+        byRank[r].forEach(c => inGroup.add(c.id));
+        if (byRank[r].length < 3) jokers.forEach(c => inGroup.add(c.id));
+      }
+    }
+  }
+  if (needRun) {
+    for (const s of SUITS) {
+      const cards = hand.filter(c => !c.joker && c.suit === s);
+      const ranks = new Set(cards.map(c => c.rank));
+      for (let lo = 1; lo <= 11; lo++) {
+        let present = 0;
+        for (let v = lo; v <= lo + 3; v++) if (ranks.has(v === 14 ? 1 : v) && !(v === 14 && ranks.has(14))) present++;
+        // count distinct naturals fitting the window (ace fits lo=1 as 1, or hi=14 as 14)
+        const fit = cards.filter(c => { const opts = c.rank === 1 ? [1, 14] : [c.rank]; return opts.some(o => o >= lo && o <= lo + 3); });
+        const distinct = new Set(fit.map(c => c.rank)).size;
+        if (distinct + jokers.length >= 4 && distinct >= 2) {
+          fit.forEach(c => inGroup.add(c.id));
+          if (distinct < 4) jokers.forEach(c => inGroup.add(c.id));
+        }
+      }
+    }
+  }
+  return inGroup;
+}
+function chooseBotDiscard(game, seatIdx) {
+  const s = game.seats[seatIdx];
+  const leftSeat = game.seats[(seatIdx + 1) % 4];
+  const leftInterest = interestOf(game, (seatIdx + 1) % 4);
+  const grouping = !s.down ? chooseBotGrouping(game, seatIdx) : null;
+  const keepIds = new Set();
+  if (grouping) grouping.forEach(g => g.cards.forEach(c => keepIds.add(c.id)));
+  if (!s.down) cardsInAnyGroup(s.hand, currentContract(game)).forEach(id => keepIds.add(id));
+  let best = null, bestScore = 1e9;
+  for (const card of s.hand) {
+    if (game.drawnId === card.id) {
+      const dup = s.hand.some(c => c.id !== card.id && !c.joker && !card.joker && c.rank === card.rank && c.suit === card.suit) || (card.joker && s.hand.some(c => c.id !== card.id && c.joker));
+      if (!dup) continue;
+    }
+    let keep = 0;
+    if (keepIds.has(card.id)) keep += 6;
+    if (card.joker) keep += 7;
+    if (!card.joker && s.hand.some(c => c.id !== card.id && !c.joker && c.rank === card.rank)) keep += 3;
+    if (!card.joker && s.hand.some(c => c.id !== card.id && !c.joker && c.suit === card.suit && Math.abs(c.rank - card.rank) <= 2 && c.rank !== card.rank)) keep += s.hand.length > 14 ? 1.2 : 2.5;
+    if (s.down) { const piles = boardPiles(game); if (piles.some(p => pilePlaysFor(card, pileView(p)).length)) keep += 5; }
+    // gift risk: left player is most dangerous
+    let gift = 0;
+    if (!card.joker) {
+      if (leftSeat.down) { const piles = boardPiles(game); if (piles.some(p => pilePlaysFor(card, pileView(p)).length)) gift += 4; }
+      if (leftInterest.some(it => !it.joker && (it.rank === card.rank || (it.suit === card.suit && Math.abs(it.rank - card.rank) <= 2)))) gift += 3;
+    }
+    const score = keep + gift - cardPoints(card) / 8;
+    if (score < bestScore) { bestScore = score; best = card; }
+  }
+  return best || s.hand[0];
+}
+function botTakeTurn(game, seatIdx) {
+  const s = game.seats[seatIdx];
+  const step = () => { if (game.phase !== 'turn' || game.turn !== seatIdx) return; };
+  if (game.stage === 'draw') {
+    later(game, R(800, 1200), () => {
+      step(); if (game.stage !== 'draw') return;
+      if (game.flipAvailable) {
+        applyDraw(game, seatIdx, assessClaim(game, seatIdx, game.flipAvailable, 'draw') ? 'flip' : 'deck');
+        if (game.flipAvailable) { /* draw failed, force deck */ applyDraw(game, seatIdx, 'deck'); }
+      } else if (!game.mustDeck && game.discardPile.length && assessClaim(game, seatIdx, game.discardPile[game.discardPile.length - 1], 'draw')) {
+        applyDraw(game, seatIdx, 'discard');
+      } else {
+        applyDraw(game, seatIdx, 'deck');
+      }
+      broadcastRoom(game.room);
+      botActPhase(game, seatIdx);
+    });
+  } else {
+    botActPhase(game, seatIdx);
+  }
+}
+function botActPhase(game, seatIdx) {
+  const s = game.seats[seatIdx];
+  later(game, R(1800, 3200), () => {
+    if (game.phase !== 'turn' || game.turn !== seatIdx || game.stage !== 'act') return;
+    if (!s.down) {
+      const grouping = chooseBotGrouping(game, seatIdx);
+      if (grouping) {
+        later(game, R(900, 1500), () => {
+          if (game.phase !== 'turn' || game.turn !== seatIdx) return;
+          applyLaydown(game, seatIdx, grouping.map(g => ({ type: g.type, cardIds: g.cards.map(c => c.id) })));
+          broadcastRoom(game.room);
+          botDiscardPhase(game, seatIdx);
+        });
+        return;
+      }
+      botDiscardPhase(game, seatIdx);
+    } else {
+      botPilePlays(game, seatIdx, 0);
+    }
+  });
+}
+function botPilePlays(game, seatIdx, done) {
+  const s = game.seats[seatIdx];
+  if (game.phase !== 'turn' || game.turn !== seatIdx) return;
+  const plays = allPlaysFor(game, seatIdx);
+  if (!plays.length || done >= 3 || game.playsLeft <= 0) { botDiscardPhase(game, seatIdx); return; }
+  // prefer shedding high-point cards
+  plays.sort((a, b) => {
+    const ca = s.hand.find(c => c.id === a.cardId), cb = s.hand.find(c => c.id === b.cardId);
+    return cardPoints(cb) - cardPoints(ca);
+  });
+  later(game, R(1100, 1900), () => {
+    if (game.phase !== 'turn' || game.turn !== seatIdx) return;
+    applyPilePlay(game, seatIdx, plays[0]);
+    broadcastRoom(game.room);
+    if (game.phase === 'turn') botPilePlays(game, seatIdx, done + 1);
+  });
+}
+function botDiscardPhase(game, seatIdx) {
+  later(game, R(1400, 2400), () => {
+    if (game.phase !== 'turn' || game.turn !== seatIdx || game.stage !== 'act') return;
+    const card = chooseBotDiscard(game, seatIdx);
+    if (card) doDiscard(game, seatIdx, card.id);
+    broadcastRoom(game.room);
+  });
+}
+
+/* ---------------- Views & broadcast ---------------- */
+function cardPub(c) { return c ? { id: c.id, rank: c.rank, suit: c.suit, joker: c.joker } : null; }
+function seatTag(room, idx) {
+  const s = room.seats[idx];
+  if (!s) return null;
+  const dup = room.seats.some((x, i) => i !== idx && x && x.name === s.name);
+  if (!dup) return null;
+  if (s.acct) return '#' + s.acct.slice(0, 3);
+  return '#BOT';
+}
+function seatPub(room, idx, reveal) {
+  const s = room.seats[idx];
+  if (!s) return { empty: true };
+  const acct = s.acct ? store.accounts[s.acct] : null;
+  return {
+    empty: false, name: s.name, tag: seatTag(room, idx), isBot: s.isBot,
+    rank: acct ? acct.rank : null, connected: s.connected, quit: s.quit,
+    count: s.hand ? s.hand.length : 0, down: !!s.down, ready: !!s.ready,
+    total: s.total || 0, roundScores: s.roundScores || [],
+    hand: reveal ? (s.hand || []).map(cardPub) : undefined,
+  };
+}
+function viewFor(room, viewerIdx) {
+  const v = { code: room.code, public: room.public, mode: room.mode, phase: room.phase, hostSeat: room.hostSeat, you: viewerIdx, inGame: false };
+  v.lobbySeats = [0, 1, 2, 3].map(i => room.seats[i] ? seatPub(room, i, false) : { empty: true });
+  const game = room.game;
+  if (room.phase === 'game' && game) {
+    v.inGame = true;
+    const reveal = game.phase === 'roundEnd' || game.phase === 'gameEnd';
+    v.game = {
+      phase: game.phase, round: game.round, maxRound: game.mode === 'tutorial' ? 2 : 7,
+      contract: CONTRACT_LABEL[game.round - 1], dealer: game.dealer, turn: game.turn, stage: game.stage,
+      playsLeft: game.playsLeft, laidThisTurn: game.laidThisTurn, mustDeck: game.mustDeck,
+      deckCount: game.deck.length,
+      discardTop: cardPub(game.discardPile[game.discardPile.length - 1]),
+      lastDiscard: cardPub(game.lastDiscard),
+      flipCard: game.phase === 'flip' ? cardPub(game.flipCard) : null,
+      flipAvailable: game.flipAvailable ? cardPub(game.flipAvailable) : null,
+      seats: [0, 1, 2, 3].map(i => seatPub(room, i, reveal)),
+      piles: boardPiles(game).map(p => ({
+        id: p.id, owner: p.owner, ownerName: room.seats[p.owner] ? room.seats[p.owner].name : '',
+        type: p.type, rank: p.rank, suit: p.suit,
+        entries: p.entries.map(e => ({ rank: e.card.rank, suit: e.card.suit, joker: e.card.joker, as: e.as, moves: e.moves, locked: e.moves >= 3 })),
+      })),
+      window: game.window ? {
+        card: cardPub(game.window.card), discarder: game.window.discarder, nextSeat: game.window.nextSeat,
+        knocks: [...game.window.knocks.keys()], endsAt: game.window.endsAt || 0,
+      } : null,
+      outSeat: game.outSeat, places: game.places || null,
+      myHand: viewerIdx >= 0 && room.seats[viewerIdx] ? room.seats[viewerIdx].hand.map(cardPub) : [],
+      myDown: viewerIdx >= 0 && room.seats[viewerIdx] ? !!room.seats[viewerIdx].down : false,
+    };
+  }
+  return v;
+}
+function send(ws, obj) { try { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); } catch (e) { } }
+function broadcastRoom(room) {
+  room.seats.forEach((s, i) => { if (s && s.ws) send(s.ws, { t: 'state', view: viewFor(room, i) }); });
+  if (room.spectators) room.spectators.forEach(ws => send(ws, { t: 'state', view: viewFor(room, -1) }));
+}
+function broadcastChat(room, seatIdx, text, quick) {
+  const s = room.seats[seatIdx];
+  const msg = { t: 'chat', seat: seatIdx, name: s ? s.name : '?', tag: seatTag(room, seatIdx), text, quick: !!quick, ts: Date.now() };
+  room.chat.push(msg); if (room.chat.length > 60) room.chat.shift();
+  room.seats.forEach(x => { if (x && x.ws) send(x.ws, msg); });
+}
+
+/* ---------------- Snapshots (tutorial undo) ---------------- */
+function snapshotGame(game) {
+  const snap = JSON.stringify({
+    round: game.round, dealer: game.dealer, phase: game.phase, stage: game.stage, turn: game.turn,
+    playsLeft: game.playsLeft, laidThisTurn: game.laidThisTurn, drawnId: game.drawnId, mustDeck: game.mustDeck,
+    flipAvailable: game.flipAvailable, deck: game.deck, discardPile: game.discardPile, lastDiscard: game.lastDiscard,
+    flipCard: game.flipCard, outSeat: game.outSeat, track: game.track,
+    seats: game.seats.map(s => ({ hand: s.hand, down: s.down, piles: s.piles, ready: s.ready, total: s.total, roundScores: s.roundScores, jokersUsed: s.jokersUsed })),
+  });
+  game.snapshots.push(snap);
+  if (game.snapshots.length > 40) game.snapshots.shift();
+}
+function restoreSnapshot(game) {
+  const snap = game.snapshots.pop();
+  if (!snap) return false;
+  const d = JSON.parse(snap);
+  clearGameTimers(game);
+  Object.assign(game, { round: d.round, dealer: d.dealer, phase: d.phase, stage: d.stage, turn: d.turn, playsLeft: d.playsLeft, laidThisTurn: d.laidThisTurn, drawnId: d.drawnId, mustDeck: d.mustDeck, flipAvailable: d.flipAvailable, deck: d.deck, discardPile: d.discardPile, lastDiscard: d.lastDiscard, flipCard: d.flipCard, outSeat: d.outSeat, track: d.track, window: null });
+  d.seats.forEach((ss, i) => { const s = game.seats[i]; s.hand = ss.hand; s.down = ss.down; s.piles = ss.piles; s.ready = ss.ready; s.total = ss.total; s.roundScores = ss.roundScores; s.jokersUsed = ss.jokersUsed; });
+  if (game.phase === 'turn' && seatBotControlled(game.seats[game.turn])) botTakeTurn(game, game.turn);
+  if (game.phase === 'arrange') later(game, R(800, 1600), () => maybeFlip(game));
+  broadcastRoom(game.room);
+  return true;
+}
+
+/* ---------------- Lobby helpers ---------------- */
+function removeSeatFromLobby(room, idx) {
+  const s = room.seats[idx];
+  if (s && s.acct) acctRoom.delete(s.acct);
+  room.seats.splice(idx, 1);
+  if (room.hostSeat >= room.seats.length) room.hostSeat = 0;
+}
+function destroyRoom(room) {
+  if (room.game) clearGameTimers(room.game);
+  room.seats.forEach(s => { if (s && s.acct) acctRoom.delete(s.acct); });
+  if (room.code) rooms.delete(room.code);
+}
+function fillBots(room) {
+  const taken = room.seats.map(s => s.name);
+  const need = 4 - room.seats.length;
+  const names = pickBotNames(need, taken);
+  for (let i = 0; i < need; i++) room.seats.push(makeSeat({ name: names[i], isBot: true }));
+}
+function joinRoomSeat(room, acct, ws) {
+  let idx = room.seats.findIndex(s => s.acct === acct.username);
+  if (idx >= 0) { room.seats[idx].ws = ws; room.seats[idx].connected = true; return idx; }
+  if (room.phase !== 'lobby' || room.seats.length >= 4) return -1;
+  const seat = makeSeat({ acct: acct.username, name: acct.screenName });
+  seat.ws = ws; seat.connected = true;
+  room.seats.push(seat);
+  idx = room.seats.length - 1;
+  acctRoom.set(acct.username, room);
+  return idx;
+}
+
+/* ---------------- HTTP ---------------- */
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.txt': 'text/plain' };
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://x');
+  let p = decodeURIComponent(url.pathname);
+  if (p === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ok'); return; }
+  if (p === '/') p = '/index.html';
+  const file = path.join(PUBLIC, p);
+  if (!file.startsWith(PUBLIC)) { res.writeHead(403); res.end(); return; }
+  fs.readFile(file, (err, data) => {
+    if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('not found'); return; }
+    const ext = path.extname(file);
+    const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
+    if (p === '/sw.js' || p === '/index.html' || ext === '.webmanifest') headers['Cache-Control'] = 'no-cache';
+    else headers['Cache-Control'] = 'public, max-age=86400';
+    res.writeHead(200, headers);
+    res.end(data);
+  });
+});
+
+/* ---------------- WebSocket ---------------- */
+const wss = new WebSocketServer({ server });
+function cleanName(name) {
+  return String(name || '').replace(/[<>&"]/g, '').trim().slice(0, 20) || 'Player';
+}
+wss.on('connection', ws => {
+  const conn = { ws, acct: null, room: null, chatTimes: [] };
+  ws.on('message', raw => {
+    let m;
+    try { m = JSON.parse(raw.toString()); } catch (e) { return; }
+    try { handleMsg(conn, m); } catch (e) { console.error('msg error', e); send(ws, { t: 'error', msg: 'Something went wrong.' }); }
+  });
+  ws.on('close', () => onDisconnect(conn));
+});
+function onDisconnect(conn) {
+  const room = conn.room;
+  if (!room || !conn.acct) return;
+  const idx = room.seats.findIndex(s => s.acct === conn.acct.username);
+  if (idx < 0) return;
+  const seat = room.seats[idx];
+  if (seat.ws !== conn.ws) return;
+  seat.ws = null;
+  if (room.phase === 'lobby') {
+    removeSeatFromLobby(room, idx);
+    if (!room.seats.some(s => !s.isBot)) { destroyRoom(room); return; }
+    broadcastRoom(room);
+    return;
+  }
+  seat.connected = false;
+  const game = room.game;
+  if (game && !game.ended) {
+    if (game.phase === 'turn' && game.turn === idx) botTakeTurn(game, idx);
+    if (game.phase === 'arrange') later(game, 600, () => maybeFlip(game));
+  }
+  broadcastRoom(room);
+}
+function leaveCurrentRoom(conn, opts = {}) {
+  const room = conn.room;
+  if (!room) return;
+  const idx = room.seats.findIndex(s => s.acct === conn.acct.username);
+  conn.room = null;
+  if (idx < 0) return;
+  const seat = room.seats[idx];
+  if (room.phase === 'game' && room.game && !room.game.ended && !opts.silent) {
+    // quit mid-game: penalty + bot takes over the seat with its hand/piles
+    applyQuitPenalty(conn.acct.username);
+    const bot = makeSeat({ name: pickBotNames(1, room.seats.map(s => s.name))[0] || 'Big Earl', isBot: true });
+    bot.hand = seat.hand; bot.down = seat.down; bot.piles = seat.piles; bot.total = seat.total;
+    bot.roundScores = seat.roundScores; bot.jokersUsed = seat.jokersUsed; bot.connected = true; bot.ready = true;
+    room.seats[idx] = bot;
+    acctRoom.delete(conn.acct.username);
+    const game = room.game;
+    if (game.phase === 'turn' && game.turn === idx) botTakeTurn(game, idx);
+    if (game.phase === 'arrange') later(game, 600, () => maybeFlip(game));
+    broadcastRoom(room);
+    if (room.mode === 'single' || room.mode === 'tutorial') destroyRoom(room);
+    return;
+  }
+  if (room.phase === 'lobby') {
+    removeSeatFromLobby(room, idx);
+    if (!room.seats.some(s => !s.isBot)) { destroyRoom(room); return; }
+  } else {
+    seat.ws = null; seat.connected = false;
+    acctRoom.delete(conn.acct.username);
+  }
+  broadcastRoom(room);
+}
+
+function handleMsg(conn, m) {
+  const ws = conn.ws;
+  if (m.t === 'createAccount') {
+    const acct = createAccount(cleanName(m.name));
+    conn.acct = acct;
+    send(ws, { t: 'authed', token: acct.token, acct: publicStats(acct) });
+    return;
+  }
+  if (m.t === 'auth') {
+    const acct = accountByToken(m.token);
+    if (!acct) { send(ws, { t: 'error', msg: 'Account not found on this device yet.' }); return; }
+    conn.acct = acct;
+    send(ws, { t: 'authed', token: acct.token, acct: publicStats(acct) });
+    // rejoin a room this account is seated in
+    const room = acctRoom.get(acct.username);
+    if (room) {
+      const idx = room.seats.findIndex(s => s.acct === acct.username);
+      if (idx >= 0) {
+        conn.room = room;
+        room.seats[idx].ws = ws;
+        const wasConnected = room.seats[idx].connected;
+        room.seats[idx].connected = true;
+        send(ws, { t: 'state', view: viewFor(room, idx) });
+        if (room.phase === 'game' && room.game && !wasConnected) broadcastRoom(room);
+      } else acctRoom.delete(acct.username);
+    }
+    return;
+  }
+  if (!conn.acct) { send(ws, { t: 'error', msg: 'Not signed in.' }); return; }
+  const acct = conn.acct;
+
+  if (m.t === 'setName') {
+    acct.screenName = cleanName(m.name);
+    const room = conn.room;
+    if (room) { const s = room.seats.find(x => x.acct === acct.username); if (s) s.name = acct.screenName; broadcastRoom(room); }
+    saveStore();
+    send(ws, { t: 'authed', token: acct.token, acct: publicStats(acct) });
+    return;
+  }
+  if (m.t === 'records') { send(ws, { t: 'records', acct: publicStats(acct) }); return; }
+  if (m.t === 'transferCreate') {
+    const code = genUsername() + genUsername().slice(0, 2);
+    store.transferCodes[code] = { username: acct.username, expires: Date.now() + 1000 * 60 * 60 * 24 };
+    saveStore();
+    send(ws, { t: 'transferCode', code });
+    return;
+  }
+  if (m.t === 'transferClaim') {
+    const rec = store.transferCodes[String(m.code || '').trim().toUpperCase()];
+    if (!rec || rec.expires < Date.now()) { send(ws, { t: 'error', msg: 'That transfer code is invalid or expired.' }); return; }
+    const target = store.accounts[rec.username];
+    if (!target) { send(ws, { t: 'error', msg: 'Account for that code no longer exists.' }); return; }
+    delete store.transferCodes[String(m.code).trim().toUpperCase()];
+    saveStore();
+    conn.acct = target;
+    send(ws, { t: 'authed', token: target.token, acct: publicStats(target), claimed: true });
+    return;
+  }
+
+  /* --- room entry points --- */
+  if (m.t === 'startSingle' || m.t === 'startTutorial') {
+    leaveCurrentRoom(conn, { silent: true });
+    const mode = m.t === 'startSingle' ? 'single' : 'tutorial';
+    const room = makeRoom(null, false, mode);
+    const seat = makeSeat({ acct: acct.username, name: acct.screenName });
+    seat.ws = ws; seat.connected = true;
+    room.seats.push(seat);
+    room.hostSeat = 0;
+    acctRoom.set(acct.username, room);
+    conn.room = room;
+    fillBots(room);
+    startGame(room);
+    return;
+  }
+  if (m.t === 'createRoom') {
+    leaveCurrentRoom(conn, { silent: true });
+    const room = makeRoom(genCode(), !!m.public, 'multi');
+    rooms.set(room.code, room);
+    const idx = joinRoomSeat(room, acct, ws);
+    room.hostSeat = idx;
+    conn.room = room;
+    broadcastRoom(room);
+    return;
+  }
+  if (m.t === 'joinRoom') {
+    const code = String(m.code || '').trim().toUpperCase();
+    const room = rooms.get(code);
+    if (!room) { send(ws, { t: 'error', msg: 'Room not found. Check the code.' }); return; }
+    leaveCurrentRoom(conn, { silent: true });
+    const idx = joinRoomSeat(room, acct, ws);
+    if (idx < 0) { send(ws, { t: 'error', msg: 'That room is full or already playing.' }); return; }
+    conn.room = room;
+    room.chat.slice(-20).forEach(c => send(ws, c));
+    broadcastRoom(room);
+    return;
+  }
+  if (m.t === 'quickGame') {
+    leaveCurrentRoom(conn, { silent: true });
+    let best = null;
+    for (const room of rooms.values()) {
+      if (room.public && room.phase === 'lobby' && room.seats.length < 4) {
+        if (!best || room.seats.length > best.seats.length) best = room;
+      }
+    }
+    if (!best) {
+      best = makeRoom(genCode(), true, 'multi');
+      rooms.set(best.code, best);
+    }
+    const idx = joinRoomSeat(best, acct, ws);
+    best.hostSeat = best.seats.findIndex(s => !s.isBot && s.acct);
+    if (best.seats[best.hostSeat] && best.seats[best.hostSeat].acct !== acct.username && best.seats.some(s => s.acct === acct.username)) {
+      // keep existing host if there is one; host stays as first human
+    }
+    conn.room = best;
+    broadcastRoom(best);
+    // auto-start countdown when 4 humans are seated
+    if (best.seats.filter(s => !s.isBot).length >= 4) {
+      send(ws, { t: 'notice', msg: 'Full table! Starting in 5 seconds…' });
+      setTimeout(() => { if (best.phase === 'lobby' && best.seats.length === 4) startGame(best); }, 5000);
+    }
+    return;
+  }
+
+  const room = conn.room;
+  if (!room) { if (!['ping'].includes(m.t)) send(ws, { t: 'error', msg: 'You are not in a room.' }); return; }
+  const myIdx = room.seats.findIndex(s => s.acct === acct.username);
+
+  if (m.t === 'chat') {
+    const now = Date.now();
+    conn.chatTimes = conn.chatTimes.filter(x => now - x < 10000);
+    if (conn.chatTimes.length >= 8) { send(ws, { t: 'error', msg: 'Easy there — chat is rate limited.' }); return; }
+    conn.chatTimes.push(now);
+    const text = String(m.text || '').replace(/[<>&]/g, '').trim().slice(0, 200);
+    if (text && myIdx >= 0) broadcastChat(room, myIdx, text, !!m.quick);
+    return;
+  }
+  if (m.t === 'leaveRoom') { leaveCurrentRoom(conn); send(ws, { t: 'leftRoom' }); return; }
+  if (m.t === 'quit') { leaveCurrentRoom(conn); send(ws, { t: 'leftRoom', quit: true }); return; }
+
+  /* --- lobby actions --- */
+  if (room.phase === 'lobby') {
+    if (myIdx < 0) return;
+    if (m.t === 'lobby') {
+      const isHost = myIdx === room.hostSeat;
+      if (m.a === 'addBots' && isHost) { fillBots(room); broadcastRoom(room); }
+      if (m.a === 'kick' && isHost && Number.isInteger(m.seat) && m.seat !== myIdx) {
+        const s = room.seats[m.seat];
+        if (s) { if (s.ws) send(s.ws, { t: 'leftRoom', kicked: true }); if (s.acct) acctRoom.delete(s.acct); room.seats.splice(m.seat, 1); broadcastRoom(room); }
+      }
+      if (m.a === 'start' && isHost && room.seats.length === 4) { startGame(room); }
+    }
+    return;
+  }
+
+  /* --- in-game actions --- */
+  const game = room.game;
+  if (!game || myIdx < 0) return;
+  const seat = room.seats[myIdx];
+  if (seatBotControlled(seat) && seat.acct !== acct.username) return;
+  if (seat.quit) return;
+  const tutorialHuman = game.mode === 'tutorial';
+  const guardSnapshot = () => { if (tutorialHuman && game.turn === myIdx) snapshotGame(game); };
+
+  if (m.t === 'ready' && game.phase === 'arrange') {
+    seat.ready = true;
+    broadcastRoom(room);
+    maybeFlip(game);
+    return;
+  }
+  if (m.t === 'knock') {
+    if (game.phase === 'flip') { flipKnock(game, myIdx); return; }
+    if (game.phase === 'window') { if (registerKnock(game, myIdx)) broadcastRoom(room); return; }
+    return;
+  }
+  if (m.t === 'mine') {
+    if (game.phase === 'window' && game.window && game.window.nextSeat === myIdx) resolveMine(game, myIdx);
+    return;
+  }
+  if (m.t === 'undo' && tutorialHuman) { restoreSnapshot(game); return; }
+  if (m.t === 'next' && game.phase === 'roundEnd') {
+    game.nextVotes = game.nextVotes || new Set();
+    game.nextVotes.add(myIdx);
+    const humans = room.seats.filter(s => !s.isBot && s.connected && !s.quit);
+    if (humans.every(s => game.nextVotes.has(room.seats.indexOf(s)))) { game.nextVotes.clear(); advanceRound(game); }
+    return;
+  }
+  if (m.t === 'rematch' && game.phase === 'gameEnd') {
+    seat.rematch = true;
+    const humans = room.seats.filter(s => !s.isBot);
+    if (humans.every(s => s.rematch || s.quit || !s.connected)) {
+      room.seats.forEach(s => { s.rematch = false; s.quit = false; s.connected = s.isBot ? true : s.connected; });
+      startGame(room);
+    } else broadcastRoom(room);
+    return;
+  }
+  if (m.t === 'toLobby' && game.phase === 'gameEnd') {
+    clearGameTimers(game);
+    room.game = null; room.phase = 'lobby';
+    room.seats.forEach(s => { s.hand = []; s.down = false; s.piles = []; s.total = 0; s.roundScores = []; s.rematch = false; });
+    broadcastRoom(room);
+    return;
+  }
+  if (m.t === 'act' && m.a === 'sort') {
+    // rearranging your own hand is allowed at any time
+    const order = Array.isArray(m.order) ? m.order : [];
+    const byId = new Map(seat.hand.map(c => [c.id, c]));
+    const sorted = order.map(id => byId.get(id)).filter(Boolean);
+    if (sorted.length === seat.hand.length) { seat.hand = sorted; send(ws, { t: 'state', view: viewFor(room, myIdx) }); }
+    return;
+  }
+  if (m.t !== 'act') return;
+  if (game.turn !== myIdx || game.phase !== 'turn') return;
+  guardSnapshot();
+  if (m.a === 'draw') {
+    if (applyDraw(game, myIdx, m.source)) broadcastRoom(room); else send(ws, { t: 'error', msg: 'That draw is not available.' });
+    return;
+  }
+  if (m.a === 'laydown') {
+    if (applyLaydown(game, myIdx, m.groups)) broadcastRoom(room); else send(ws, { t: 'error', msg: 'That grouping is not a legal laydown for this round.' });
+    return;
+  }
+  if (m.a === 'playsFor') {
+    const plays = allPlaysFor(game, myIdx).filter(p => p.cardId === m.cardId);
+    send(ws, { t: 'plays', cardId: m.cardId, plays });
+    return;
+  }
+  if (m.a === 'pilePlay') {
+    if (applyPilePlay(game, myIdx, m.play || {})) broadcastRoom(room); else send(ws, { t: 'error', msg: 'That pile play is not legal.' });
+    return;
+  }
+  if (m.a === 'discard') {
+    if (doDiscard(game, myIdx, m.cardId)) broadcastRoom(room); else send(ws, { t: 'error', msg: 'You cannot discard that card right now.' });
+    return;
+  }
+}
+
+server.listen(PORT, () => console.log('Big Bertha listening on ' + PORT + ' (data: ' + DATA_DIR + ')'));

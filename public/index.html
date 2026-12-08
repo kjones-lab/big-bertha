@@ -1,0 +1,1012 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Big Bertha</title>
+<meta name="theme-color" content="#3a2718">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Bertha">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/icons/icon-192.png">
+<style>
+:root{
+  --wood1:#6b4a2c; --wood2:#59391f; --wood3:#472c15; --felt:#3a2718;
+  --gold:#f2b134; --gold2:#d98e04; --cream:#f7ead2; --ink:#241708;
+  --red:#c8102e; --cardw:54px; --cardh:76px; --bigw:76px; --bigh:106px;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+html,body{margin:0;padding:0;height:100%;}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  color:var(--cream); overflow:hidden;
+  background:
+    repeating-linear-gradient(90deg, rgba(0,0,0,.16) 0 2px, transparent 2px 118px),
+    repeating-linear-gradient(0deg, rgba(255,255,255,.025) 0 3px, transparent 3px 7px),
+    linear-gradient(160deg, var(--wood1), var(--wood2) 55%, var(--wood3));
+  background-color:var(--wood2);
+}
+button{font-family:inherit; cursor:pointer; border:none; border-radius:12px; font-weight:700;}
+button:disabled{opacity:.45; cursor:default;}
+.btn{background:linear-gradient(180deg,#7d5a35,#5d3f22); color:var(--cream); border:1px solid #2c1c0d; padding:12px 18px; font-size:16px; box-shadow:0 3px 0 #2c1c0d;}
+.btn:active{transform:translateY(2px); box-shadow:none;}
+.btn.gold{background:linear-gradient(180deg,var(--gold),var(--gold2)); color:var(--ink); border-color:#7a5200; box-shadow:0 3px 0 #7a5200;}
+.btn.big{font-size:20px; padding:16px 26px; width:100%; margin:8px 0;}
+.btn.small{padding:7px 12px; font-size:13px;}
+.btn.danger{background:linear-gradient(180deg,#d33,#a00); color:#fff; border-color:#600; box-shadow:0 3px 0 #600;}
+input[type=text]{font-family:inherit; font-size:17px; padding:12px; border-radius:10px; border:2px solid #2c1c0d; background:#fff8ec; color:var(--ink); width:100%;}
+h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spacing:2px; margin:10px 0 2px; color:var(--gold); text-shadow:0 3px 0 #7a5200, 0 6px 14px rgba(0,0,0,.5); text-align:center;}
+.sub{text-align:center; opacity:.85; font-style:italic; margin-bottom:14px;}
+.screen{position:absolute; inset:0; display:none; flex-direction:column; padding:calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom)); overflow-y:auto;}
+.screen.on{display:flex;}
+.center-col{max-width:430px; width:100%; margin:auto;}
+.panel{background:rgba(30,19,10,.72); border:1px solid rgba(242,177,52,.35); border-radius:16px; padding:16px; margin:10px 0; box-shadow:0 6px 18px rgba(0,0,0,.35);}
+.chip{display:inline-flex; align-items:center; gap:8px; background:rgba(0,0,0,.35); border:1px solid rgba(242,177,52,.4); padding:6px 12px; border-radius:999px; font-size:14px;}
+.rankpill{background:linear-gradient(180deg,var(--gold),var(--gold2)); color:var(--ink); font-size:10px; font-weight:800; padding:2px 7px; border-radius:999px; letter-spacing:.5px; box-shadow:0 1px 3px rgba(0,0,0,.4);}
+.rankpill.lg{font-size:12px; padding:4px 10px;}
+.muted{opacity:.75; font-size:13px;}
+.error{background:#7a1620; border:1px solid #ff8a96; color:#ffe9eb; padding:10px 14px; border-radius:10px; margin:8px 0; display:none;}
+/* ---------- cards ---------- */
+.card{position:relative; width:var(--cardw); height:var(--cardh); border-radius:7px; background:linear-gradient(160deg,#ffffff,#f1ead9); color:#191919; box-shadow:0 2px 5px rgba(0,0,0,.45); flex:0 0 auto; user-select:none; -webkit-user-select:none; touch-action:none;}
+.card.big{width:var(--bigw); height:var(--bigh); border-radius:9px;}
+.card .tl{position:absolute; top:3px; left:5px; font-weight:800; font-size:15px; line-height:1.05; text-align:center;}
+.card.big .tl{font-size:20px;}
+.card .tl .su{display:block; font-size:12px;}
+.card.big .tl .su{font-size:16px;}
+.card .pip{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:30px;}
+.card.big .pip{font-size:44px;}
+.card .br{position:absolute; bottom:3px; right:5px; font-weight:800; font-size:15px; transform:rotate(180deg); line-height:1.05; text-align:center;}
+.card.red{color:var(--red);}
+.card.back{background:
+  radial-gradient(ellipse 62% 46% at 50% 50%, rgba(255,255,255,.14) 58%, rgba(255,255,255,.5) 60%, rgba(255,255,255,.5) 63%, transparent 65%),
+  repeating-linear-gradient(45deg, rgba(255,255,255,.09) 0 3px, transparent 3px 9px),
+  repeating-linear-gradient(-45deg, rgba(255,255,255,.09) 0 3px, transparent 3px 9px),
+  linear-gradient(160deg,#d21f3c,#a50d24);
+  border:3px solid #f5f0e6;}
+.card.back::after{content:"BB"; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:rgba(255,255,255,.85); font-family:Georgia,serif; font-weight:700; font-size:19px; letter-spacing:1px;}
+.card.joker{background:linear-gradient(150deg,#ffe066,#f2b134 45%,#b8860b); border:2px solid #7b2d8b; box-shadow:0 0 0 2px rgba(255,215,0,.65), 0 0 14px 3px rgba(255,200,40,.75), 0 2px 5px rgba(0,0,0,.45); color:#4a1060;}
+.card.joker .jk{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; font-weight:900; letter-spacing:1px;}
+.card.joker .jk .face{font-size:26px;}
+.card.joker .jk .word{font-size:11px; writing-mode:vertical-rl; position:absolute; right:3px; top:6px; letter-spacing:2px;}
+.card.sel{outline:3px solid var(--gold); outline-offset:1px; transform:translateY(-10px);}
+.card.lockedj{transform:rotate(180deg);}
+.lockbadge{position:absolute; top:-7px; right:-7px; background:var(--red); color:#fff; font-size:10px; font-weight:800; border-radius:999px; padding:2px 6px; box-shadow:0 2px 4px rgba(0,0,0,.5); z-index:3;}
+.movetag{position:absolute; bottom:-7px; left:50%; transform:translateX(-50%); background:#241708; color:var(--gold); font-size:9px; padding:1px 5px; border-radius:99px; white-space:nowrap;}
+.mini{width:34px; height:48px; border-radius:5px;}
+.mini .tl{font-size:10px;} .mini .tl .su{font-size:8px;} .mini .pip{font-size:17px;} .mini .br{display:none;}
+/* ---------- game layout ---------- */
+#topbar{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 2px 8px;}
+#topbar .round{font-family:Georgia,serif; font-weight:700; font-size:17px; color:var(--gold); letter-spacing:.5px;}
+#seats{display:flex; gap:8px; justify-content:space-between;}
+.seat{flex:1; background:rgba(30,19,10,.66); border:1px solid rgba(242,177,52,.28); border-radius:12px; padding:7px 8px; min-width:0; position:relative; transition:transform .12s;}
+.seat.turn{border-color:var(--gold); box-shadow:0 0 0 2px rgba(242,177,52,.55), 0 0 16px rgba(242,177,52,.35);}
+.seat .nm{font-weight:800; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.seat .meta{display:flex; align-items:center; gap:6px; margin-top:3px; font-size:12px; flex-wrap:wrap;}
+.badge{font-size:10px; font-weight:800; padding:2px 7px; border-radius:99px; letter-spacing:.4px;}
+.badge.down{background:#1d7a3a; color:#eafff0;}
+.badge.notdown{background:#5a4632; color:#e8dcc4;}
+.seat.knocked{animation:thump .45s ease;}
+@keyframes thump{0%{transform:translateY(0)}25%{transform:translateY(7px) scale(.98)}50%{transform:translateY(0)}70%{transform:translateY(4px)}100%{transform:translateY(0)}}
+.seat .bubble{position:absolute; left:50%; bottom:calc(100% + 6px); transform:translateX(-50%); background:#fff8ec; color:var(--ink); font-size:12px; font-weight:700; padding:6px 10px; border-radius:12px; white-space:nowrap; box-shadow:0 4px 10px rgba(0,0,0,.4); z-index:30; display:none;}
+.seat .bubble::after{content:""; position:absolute; top:100%; left:50%; transform:translateX(-50%); border:6px solid transparent; border-top-color:#fff8ec;}
+#boardwrap{position:relative; flex:1; min-height:170px; margin:10px 0; background:rgba(24,14,7,.55); border:1px solid rgba(242,177,52,.25); border-radius:16px; padding:10px; overflow-y:auto;}
+#boardwrap .blabel{font-size:11px; letter-spacing:2px; opacity:.7; font-weight:800;}
+.pilegroup{margin:8px 0;}
+.pilegroup .owner{font-size:12px; font-weight:800; color:var(--gold); margin-bottom:4px;}
+.piles{display:flex; gap:14px; flex-wrap:wrap;}
+.pile{display:flex; position:relative; padding:4px 2px;}
+.pile .card{margin-left:-30px;}
+.pile .card:first-child{margin-left:0;}
+.pile.sel{outline:2px dashed var(--gold); border-radius:10px;}
+#midrow{display:flex; align-items:flex-start; gap:14px; justify-content:center; margin:4px 0 2px;}
+.stackcol{display:flex; flex-direction:column; align-items:center; gap:4px;}
+.stackcol .lab{font-size:11px; letter-spacing:2px; font-weight:800; opacity:.8;}
+#lastdisc{min-width:92px; background:rgba(0,0,0,.35); border:1px solid rgba(242,177,52,.3); border-radius:12px; padding:8px 10px; text-align:center;}
+#lastdisc .lab{font-size:9px; letter-spacing:1.5px; opacity:.75; font-weight:800;}
+#lastdisc .val{font-size:30px; font-weight:900; line-height:1.1;}
+#readyBtn{position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:20; font-size:22px; padding:18px 34px; border-radius:999px; background:linear-gradient(180deg,var(--gold),var(--gold2)); color:var(--ink); border:2px solid #7a5200; box-shadow:0 6px 0 #7a5200, 0 12px 26px rgba(0,0,0,.5); display:none;}
+#readyBtn.on{display:block; animation:pulse 1.6s infinite;}
+@keyframes pulse{0%,100%{transform:translate(-50%,-50%) scale(1)}50%{transform:translate(-50%,-50%) scale(1.05)}}
+#handwrap{margin-top:6px;}
+#hand{display:flex; gap:0; padding:16px 4px 8px; overflow-x:auto; min-height:104px; align-items:flex-end;}
+#hand .card{margin-left:-24px; cursor:pointer;}
+#hand .card:first-child{margin-left:0;}
+#hand .card.dragging{opacity:.85; z-index:50; position:relative; box-shadow:0 10px 22px rgba(0,0,0,.6);}
+#actions{display:flex; flex-wrap:wrap; gap:8px; justify-content:center; padding:6px 0 2px;}
+#status{text-align:center; font-size:14px; min-height:20px; font-weight:600; padding:2px;}
+#knockBtn{position:fixed; right:calc(16px + env(safe-area-inset-right)); bottom:calc(118px + env(safe-area-inset-bottom)); width:104px; height:104px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #ff6b6b, var(--red) 60%, #8f0a20); color:#fff; font-size:21px; font-weight:900; letter-spacing:1px; border:4px solid #ffb3ba; box-shadow:0 8px 22px rgba(0,0,0,.55); z-index:60; display:none;}
+#knockBtn.on{display:block; animation:kpulse 1s infinite;}
+@keyframes kpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+#windowbar{height:8px; background:rgba(0,0,0,.4); border-radius:99px; overflow:hidden; display:none; margin:4px 0;}
+#windowbar.on{display:block;}
+#windowfill{height:100%; background:linear-gradient(90deg,var(--gold),var(--red)); width:100%;}
+/* ---------- overlays / modals ---------- */
+.overlay{position:fixed; inset:0; background:rgba(12,7,3,.72); display:none; align-items:center; justify-content:center; z-index:100; padding:18px;}
+.overlay.on{display:flex;}
+.modal{background:linear-gradient(170deg,#f8efdb,#efdfc2); color:var(--ink); border-radius:18px; padding:22px; max-width:440px; width:100%; max-height:86vh; overflow-y:auto; box-shadow:0 18px 44px rgba(0,0,0,.6);}
+.modal h2{margin:0 0 8px; font-family:Georgia,serif;}
+.modal h3{margin:14px 0 4px;}
+.modal p,.modal li{font-size:14.5px; line-height:1.45;}
+.modal .btn{margin-top:8px;}
+table.scores{width:100%; border-collapse:collapse; font-size:14.5px;}
+table.scores td, table.scores th{padding:6px 8px; border-bottom:1px solid rgba(0,0,0,.12); text-align:left;}
+table.scores td.n, table.scores th.n{text-align:right;}
+.statgrid{display:grid; grid-template-columns:1fr 1fr; gap:8px;}
+.stat{background:rgba(0,0,0,.3); border:1px solid rgba(242,177,52,.25); border-radius:12px; padding:10px 12px;}
+.stat .v{font-size:22px; font-weight:900; color:var(--gold);}
+.stat .k{font-size:11px; letter-spacing:1px; opacity:.8; font-weight:700;}
+.tabs{display:flex; gap:8px; margin:8px 0;}
+.tabs button{flex:1; padding:10px; background:rgba(0,0,0,.35); color:var(--cream); border:1px solid rgba(242,177,52,.35);}
+.tabs button.sel{background:linear-gradient(180deg,var(--gold),var(--gold2)); color:var(--ink);}
+/* ---------- chat ---------- */
+#chatfab{position:fixed; left:calc(12px + env(safe-area-inset-left)); bottom:calc(118px + env(safe-area-inset-bottom)); z-index:60; width:52px; height:52px; border-radius:50%; background:linear-gradient(180deg,#7d5a35,#5d3f22); color:var(--cream); font-size:22px; border:1px solid #2c1c0d; display:none;}
+#chatfab.on{display:block;}
+#chatpanel{position:fixed; left:8px; right:8px; bottom:calc(8px + env(safe-area-inset-bottom)); max-width:480px; margin:auto; background:rgba(24,15,8,.97); border:1px solid rgba(242,177,52,.45); border-radius:16px; z-index:90; display:none; flex-direction:column; max-height:52vh; padding:10px;}
+#chatpanel.on{display:flex;}
+#chatlog{overflow-y:auto; font-size:13.5px; padding:4px 2px; min-height:60px;}
+#chatlog div{margin:3px 0;}
+#chatlog .who{font-weight:800; color:var(--gold);}
+#quickrow{display:flex; flex-wrap:wrap; gap:5px; margin:8px 0;}
+#quickrow button{background:#4a3520; color:var(--cream); font-size:12px; padding:6px 9px; border:1px solid rgba(242,177,52,.35); border-radius:99px;}
+#chatinputrow{display:flex; gap:6px;}
+#chatinputrow input{flex:1;}
+#installhint{display:none; background:rgba(0,0,0,.4); border:1px dashed rgba(242,177,52,.5); border-radius:12px; padding:10px 12px; font-size:13.5px; margin:10px 0;}
+#coach{display:none; background:rgba(16,42,80,.85); border:1px solid #6db3ff; border-radius:12px; padding:10px 12px; font-size:13.5px; margin:6px 0;}
+#coach.on{display:block;}
+#coach b{color:#a8d4ff;}
+.groupchip{display:inline-flex; align-items:center; gap:6px; background:rgba(242,177,52,.18); border:1px solid var(--gold); border-radius:99px; padding:4px 10px; font-size:13px; margin:2px;}
+.roomcode{font-family:Georgia,serif; font-size:44px; letter-spacing:10px; text-align:center; color:var(--gold); font-weight:900;}
+.lobbyseat{display:flex; align-items:center; justify-content:space-between; background:rgba(0,0,0,.3); border:1px solid rgba(242,177,52,.25); border-radius:12px; padding:10px 12px; margin:6px 0;}
+a{color:var(--gold);}
+</style>
+</head>
+<body>
+
+<!-- ======================= MENU ======================= -->
+<div class="screen on" id="scr-menu">
+  <div class="center-col">
+    <h1 class="title">BIG BERTHA</h1>
+    <div class="sub">The family card game. Four players. Zero mercy.</div>
+    <div style="text-align:center; margin:8px 0;">
+      <span class="chip" id="profileChip">👤 <span id="chipName">…</span> <span class="rankpill lg" id="chipRank">RANK 0</span></span>
+    </div>
+    <div class="error" id="menuError"></div>
+    <button class="btn gold big" id="btnNewGame">NEW GAME</button>
+    <div id="newGameOpts" style="display:none;">
+      <button class="btn big" id="btnSingle">🃏 Single Player (vs bots)</button>
+      <button class="btn big" id="btnMulti">👨‍👩‍👧‍👦 Multiplayer</button>
+    </div>
+    <div id="multiOpts" style="display:none;">
+      <button class="btn big" id="btnCreateRoom">Create Room</button>
+      <button class="btn big" id="btnQuick">⚡ Quick Game (random room)</button>
+      <div class="panel">
+        <div style="font-weight:800; margin-bottom:6px;">Join with a room code</div>
+        <div style="display:flex; gap:8px;"><input type="text" id="joinCode" maxlength="4" placeholder="CODE" style="text-transform:uppercase; text-align:center; letter-spacing:4px; font-weight:800;"><button class="btn gold" id="btnJoin">JOIN</button></div>
+      </div>
+    </div>
+    <button class="btn big" id="btnTutorial">🎓 TUTORIAL</button>
+    <button class="btn big" id="btnRecords">📊 RECORDS</button>
+    <button class="btn big" id="btnRulesMenu">📖 RULES</button>
+    <div id="installhint"></div>
+    <div class="muted" style="text-align:center; margin-top:10px;">Your player ID lives on the Records page. It keeps your records &amp; rank.</div>
+  </div>
+</div>
+
+<!-- ======================= FIRST LAUNCH ======================= -->
+<div class="screen" id="scr-setup">
+  <div class="center-col">
+    <h1 class="title" style="font-size:40px;">BIG BERTHA</h1>
+    <div class="panel">
+      <h2 style="margin-top:0;">Welcome to the table!</h2>
+      <p>Pick the screen name everybody will see. Your account (records + rank) is created automatically and remembered on this device.</p>
+      <input type="text" id="setupName" maxlength="20" placeholder="Your screen name">
+      <button class="btn gold big" id="btnSetup">SIT ME DOWN</button>
+      <div class="error" id="setupError"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= LOBBY ======================= -->
+<div class="screen" id="scr-lobby">
+  <div class="center-col">
+    <h1 class="title" style="font-size:34px;">GAME LOBBY</h1>
+    <div class="panel" id="lobbyCodePanel">
+      <div class="muted" style="text-align:center;">ROOM CODE — share it with your table</div>
+      <div class="roomcode" id="lobbyCode">····</div>
+      <button class="btn small gold" id="btnCopyInvite" style="width:100%;">📋 Copy invite</button>
+      <div class="muted" id="copyMsg" style="text-align:center; margin-top:4px;"></div>
+    </div>
+    <div id="lobbySeats"></div>
+    <div id="lobbyHostBtns">
+      <button class="btn big" id="btnFillBots">🤖 Fill empty seats with bots</button>
+      <button class="btn gold big" id="btnStartGame">▶ START GAME</button>
+    </div>
+    <button class="btn big" id="btnLeaveLobby">Leave lobby</button>
+  </div>
+</div>
+
+<!-- ======================= GAME ======================= -->
+<div class="screen" id="scr-game">
+  <div id="topbar">
+    <div class="round" id="roundLabel">ROUND 1 OF 7</div>
+    <div style="display:flex; gap:6px;">
+      <button class="btn small" id="btnHoldScores">HOLD FOR SCORES</button>
+      <button class="btn small" id="btnGameMenu">MENU</button>
+    </div>
+  </div>
+  <div class="muted" id="contractLabel" style="text-align:center; margin-bottom:4px;"></div>
+  <div id="seats"></div>
+  <div id="coach"></div>
+  <div id="boardwrap">
+    <div class="blabel">BOARD</div>
+    <div id="board"></div>
+    <button id="readyBtn">READY</button>
+  </div>
+  <div id="windowbar"><div id="windowfill"></div></div>
+  <div id="status"></div>
+  <div id="midrow">
+    <div class="stackcol"><div class="lab">DECK</div><div id="deckslot"></div><div class="muted" id="deckcount"></div></div>
+    <div class="stackcol"><div class="lab">DISCARD</div><div id="discardslot"></div></div>
+    <div id="lastdisc"><div class="lab">LAST DISCARDED</div><div class="val" id="lastdiscval">—</div></div>
+  </div>
+  <div id="actions"></div>
+  <div id="handwrap"><div id="hand"></div></div>
+</div>
+<button id="knockBtn">KNOCK</button>
+<button id="chatfab">💬</button>
+<div id="chatpanel">
+  <div style="display:flex; justify-content:space-between; align-items:center;"><b>Table talk</b><button class="btn small" id="btnCloseChat">✕</button></div>
+  <div id="chatlog"></div>
+  <div id="quickrow"></div>
+  <div id="chatinputrow"><input type="text" id="chatinput" maxlength="200" placeholder="Say something…"><button class="btn gold small" id="btnSendChat">SEND</button></div>
+</div>
+
+<!-- ======================= RECORDS ======================= -->
+<div class="screen" id="scr-records">
+  <div class="center-col">
+    <h1 class="title" style="font-size:34px;">RECORDS</h1>
+    <div class="panel">
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <b style="font-size:19px;" id="recName">Player</b><span class="rankpill lg" id="recRank">RANK 0</span>
+      </div>
+      <div class="muted" style="margin-top:6px;">Player ID (your unique username): <b id="recUsername">—</b></div>
+      <div style="display:flex; gap:8px; margin-top:10px;">
+        <input type="text" id="renameInput" maxlength="20" placeholder="New screen name">
+        <button class="btn small gold" id="btnRename">SAVE</button>
+      </div>
+      <hr style="border-color:rgba(242,177,52,.3); margin:14px 0;">
+      <b>Move this account to another device</b>
+      <div class="muted">Generate a transfer code here, then enter it on the other device below.</div>
+      <button class="btn small" id="btnTransferGen" style="margin-top:6px;">Generate transfer code</button>
+      <div id="transferOut" style="font-weight:900; font-size:20px; letter-spacing:2px; color:var(--gold); margin-top:6px;"></div>
+      <div style="display:flex; gap:8px; margin-top:10px;">
+        <input type="text" id="transferIn" maxlength="12" placeholder="Enter a transfer code" style="text-transform:uppercase;">
+        <button class="btn small gold" id="btnTransferClaim">CLAIM</button>
+      </div>
+      <div class="error" id="recError"></div>
+    </div>
+    <div class="tabs"><button id="tabSingle" class="sel">SINGLE PLAYER</button><button id="tabMulti">MULTIPLAYER</button></div>
+    <div class="statgrid" id="statgrid"></div>
+    <button class="btn big" id="btnRecordsBack" style="margin-top:14px;">← BACK</button>
+  </div>
+</div>
+
+<!-- ======================= OVERLAYS ======================= -->
+<div class="overlay" id="ovlQuit">
+  <div class="modal">
+    <h2>Quit this game?</h2>
+    <p><b>Quitting early costs −2 rank</b>, and this game will not count in your records. A bot will take your seat so the table can finish.</p>
+    <button class="btn gold big" id="btnStay">STAY</button>
+    <button class="btn danger big" id="btnQuitAnyway">QUIT ANYWAY (−2 RANK)</button>
+  </div>
+</div>
+<div class="overlay" id="ovlMenu">
+  <div class="modal">
+    <h2>Menu</h2>
+    <button class="btn big" id="btnResume">Resume game</button>
+    <button class="btn big" id="btnMenuRulebook" style="display:none;">📖 Rule Book</button>
+    <button class="btn danger big" id="btnMenuQuit">Quit game</button>
+  </div>
+</div>
+<div class="overlay" id="ovlScores">
+  <div class="modal"><h2>Scores</h2><div id="scoresBody"></div></div>
+</div>
+<div class="overlay" id="ovlRoundEnd">
+  <div class="modal"><h2 id="roundEndTitle">Round over</h2><div id="roundEndBody"></div><button class="btn gold big" id="btnNextRound">NEXT</button></div>
+</div>
+<div class="overlay" id="ovlGameEnd">
+  <div class="modal"><h2>🏆 Final scores</h2><div id="gameEndBody"></div>
+    <button class="btn gold big" id="btnRematch">REMATCH</button>
+    <button class="btn big" id="btnToLobby">Back to lobby / menu</button>
+  </div>
+</div>
+<div class="overlay" id="ovlRules">
+  <div class="modal"><h2>📖 Bertha Rule Book</h2><div id="rulesBody"></div><button class="btn gold big" id="btnCloseRules">CLOSE</button></div>
+</div>
+<div class="overlay" id="ovlGroups">
+  <div class="modal"><h2 id="groupsTitle">Lay down</h2><div id="groupsBody"></div>
+    <div id="pendingGroups"></div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <button class="btn" id="btnAddGroup">Add selected as group</button>
+      <button class="btn gold" id="btnDoLaydown">LAY DOWN</button>
+      <button class="btn" id="btnCancelGroups">Cancel</button>
+    </div>
+    <div class="muted" id="groupsHint"></div>
+  </div>
+</div>
+<div class="overlay" id="ovlPlays">
+  <div class="modal"><h2>Play this card where?</h2><div id="playsBody"></div><button class="btn big" id="btnCancelPlays">Cancel</button></div>
+</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const SUIT_GLYPH = { s: '♠', h: '♥', d: '♦', c: '♣' };
+const RANK_LABEL = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
+const rankLabel = r => RANK_LABEL[r] || String(r);
+const QUICK_PICKS = ["Nice knock!","That was MY card!","Too freaking bad","Sucks to suck","Bold move. Dumb, but bold.","Enjoy that penalty card.","Are you kidding me?!","Oh, come ON!","I'm not mad. I'm just disappointed.","Rigged. Absolutely rigged.","I hate it here.","Good game."];
+let ws = null, acct = null, view = null, recordsMode = 'single';
+let selected = new Set(), pendingGroups = [], mutedSeats = new Set();
+let lastKnocks = '', windowAnim = null, deferredInstall = null;
+let prevPhase = '';
+
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(proto + '//' + location.host);
+  ws.onopen = () => {
+    const token = localStorage.getItem('bertha_token');
+    if (token) ws.send(JSON.stringify({ t: 'auth', token }));
+    else show('scr-setup');
+  };
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    handle(m);
+  };
+  ws.onclose = () => { setTimeout(connect, 2500); };
+}
+function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+function show(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id));
+  $('chatfab').classList.toggle('on', id === 'scr-game' || id === 'scr-lobby');
+}
+function err(id, msg) { const e = $(id); if (!e) return; e.textContent = msg || ''; e.style.display = msg ? 'block' : 'none'; }
+function handle(m) {
+  if (m.t === 'authed') {
+    acct = m.acct;
+    localStorage.setItem('bertha_token', m.token);
+    $('chipName').textContent = acct.screenName;
+    $('chipRank').textContent = 'RANK ' + acct.rank;
+    if (m.claimed) { err('recError', ''); alert('Account claimed! Your records and rank are now on this device.'); }
+    if (!view || !view.inGame && view.phase !== 'lobby') show('scr-menu');
+    if ($('scr-records').classList.contains('on')) renderRecords();
+  }
+  if (m.t === 'error') { err('menuError', m.msg); err('recError', m.msg); setTimeout(() => { err('menuError', ''); }, 5000); }
+  if (m.t === 'records') { acct = m.acct; renderRecords(); }
+  if (m.t === 'transferCode') { $('transferOut').textContent = m.code; }
+  if (m.t === 'leftRoom') { view = null; show('scr-menu'); }
+  if (m.t === 'notice') { alert(m.msg); }
+  if (m.t === 'plays') { renderPlays(m); }
+  if (m.t === 'chat') { onChat(m); }
+  if (m.t === 'state') { view = m.view; render(); }
+}
+
+/* ---------------- menu wiring ---------------- */
+$('btnSetup').onclick = () => {
+  const name = $('setupName').value.trim();
+  if (!name) { err('setupError', 'Type a screen name first.'); return; }
+  send({ t: 'createAccount', name });
+  show('scr-menu');
+};
+$('btnNewGame').onclick = () => { $('newGameOpts').style.display = 'block'; $('multiOpts').style.display = 'none'; };
+$('btnSingle').onclick = () => send({ t: 'startSingle' });
+$('btnMulti').onclick = () => { $('multiOpts').style.display = 'block'; };
+$('btnCreateRoom').onclick = () => send({ t: 'createRoom', public: false });
+$('btnQuick').onclick = () => send({ t: 'quickGame' });
+$('btnJoin').onclick = () => { const code = $('joinCode').value.trim().toUpperCase(); if (code.length === 4) send({ t: 'joinRoom', code }); };
+$('btnTutorial').onclick = () => send({ t: 'startTutorial' });
+$('btnRulesMenu').onclick = () => openRules();
+$('btnRecords').onclick = () => { send({ t: 'records' }); show('scr-records'); };
+$('btnRecordsBack').onclick = () => show('scr-menu');
+$('tabSingle').onclick = () => { recordsMode = 'single'; renderRecords(); };
+$('tabMulti').onclick = () => { recordsMode = 'multi'; renderRecords(); };
+$('btnRename').onclick = () => { const n = $('renameInput').value.trim(); if (n) send({ t: 'setName', name: n }); };
+$('btnTransferGen').onclick = () => send({ t: 'transferCreate' });
+$('btnTransferClaim').onclick = () => { const code = $('transferIn').value.trim(); if (code) send({ t: 'transferClaim', code }); };
+function statCell(v, k) { return '<div class="stat"><div class="v">' + (v === null || v === undefined ? '—' : v) + '</div><div class="k">' + k + '</div></div>'; }
+function renderRecords() {
+  if (!acct) return;
+  $('recName').textContent = acct.screenName;
+  $('recRank').textContent = 'RANK ' + acct.rank;
+  $('recUsername').textContent = acct.username;
+  $('tabSingle').classList.toggle('sel', recordsMode === 'single');
+  $('tabMulti').classList.toggle('sel', recordsMode === 'multi');
+  const st = acct.stats[recordsMode];
+  $('statgrid').innerHTML =
+    statCell(st.games, 'GAMES PLAYED') + statCell(st.lifetimePoints, 'LIFETIME POINTS') +
+    statCell(st.first, '1ST PLACE') + statCell(st.second, '2ND PLACE') +
+    statCell(st.third, '3RD PLACE') + statCell(st.fourth, '4TH PLACE') +
+    statCell(st.lowestGame, 'LOWEST-POINTS GAME') + statCell(st.highestGame, 'HIGHEST-POINTS GAME') +
+    statCell(st.highestRound, 'HIGHEST-POINTS ROUND') + statCell(st.jokersUsed, 'JOKERS USED');
+}
+
+/* ---------------- lobby ---------------- */
+$('btnCopyInvite').onclick = () => {
+  if (!view || !view.code) return;
+  const text = 'Join my Big Bertha game! Open ' + location.origin + ' and enter room code ' + view.code;
+  (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => { $('copyMsg').textContent = 'Invite copied!'; }).catch(() => { $('copyMsg').textContent = text; });
+};
+$('btnFillBots').onclick = () => send({ t: 'lobby', a: 'addBots' });
+$('btnStartGame').onclick = () => send({ t: 'lobby', a: 'start' });
+$('btnLeaveLobby').onclick = () => send({ t: 'leaveRoom' });
+function renderLobby() {
+  show('scr-lobby');
+  $('lobbyCode').textContent = view.code || '····';
+  const isHost = view.you === view.hostSeat;
+  $('lobbyHostBtns').style.display = isHost ? 'block' : 'none';
+  $('lobbySeats').innerHTML = view.lobbySeats.map((s, i) => {
+    if (s.empty) return '<div class="lobbyseat"><span class="muted">— empty seat —</span></div>';
+    let right = '';
+    if (s.rank !== null && s.rank !== undefined) right += '<span class="rankpill">RANK ' + s.rank + '</span> ';
+    if (isHost && i !== view.you) right += '<button class="btn small danger" onclick="kickSeat(' + i + ')">Kick</button>';
+    return '<div class="lobbyseat"><span><b>' + esc(s.name) + '</b>' + (s.tag ? ' <span class="muted">' + s.tag + '</span>' : '') + (s.isBot ? ' 🤖' : '') + (i === view.hostSeat ? ' 👑' : '') + '</span><span>' + right + '</span></div>';
+  }).join('');
+  $('btnStartGame').disabled = view.lobbySeats.filter(s => !s.empty).length !== 4;
+}
+window.kickSeat = i => send({ t: 'lobby', a: 'kick', seat: i });
+function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+</script>
+
+<script>
+/* ================= GAME RENDERING ================= */
+const CONTRACT_TYPES = [['set','set'],['set','run'],['run','run'],['set','set','set'],['set','set','run'],['set','run','run'],['run','run','run']];
+function cardEl(c, opts = {}) {
+  const d = document.createElement('div');
+  d.className = 'card' + (opts.big ? ' big' : '') + (opts.mini ? ' mini' : '');
+  if (!c) { d.classList.add('back'); return d; }
+  if (c.joker) {
+    d.classList.add('joker');
+    d.innerHTML = '<div class="jk"><div class="face">🃏</div><div style="font-size:12px;">JOKER</div><div class="word">JOKER</div></div>';
+  } else {
+    const red = c.suit === 'h' || c.suit === 'd';
+    if (red) d.classList.add('red');
+    const g = SUIT_GLYPH[c.suit], r = rankLabel(c.rank);
+    d.innerHTML = '<div class="tl">' + r + '<span class="su">' + g + '</span></div><div class="pip">' + g + '</div><div class="br">' + r + '</div>';
+  }
+  if (opts.sel) d.classList.add('sel');
+  if (opts.locked) {
+    d.classList.add('lockedj');
+    const b = document.createElement('div'); b.className = 'lockbadge'; b.textContent = '🔒 LOCKED'; d.appendChild(b);
+  }
+  if (opts.moves) { const t = document.createElement('div'); t.className = 'movetag'; t.textContent = opts.moves; d.appendChild(t); }
+  d.dataset.cid = c.id;
+  return d;
+}
+function cardText(c) {
+  if (!c) return '—';
+  if (c.joker) return '🃏';
+  return rankLabel(c.rank) + SUIT_GLYPH[c.suit];
+}
+function cardColor(c) {
+  if (!c) return 'var(--cream)';
+  if (c.joker) return 'var(--gold)';
+  return (c.suit === 'h' || c.suit === 'd') ? '#ff9aa8' : 'var(--cream)';
+}
+function render() {
+  if (!view) return;
+  if (view.phase === 'lobby') { renderLobby(); return; }
+  if (view.inGame) { show('scr-game'); renderGame(); }
+}
+function mySeat() { return view.game.seats[view.you]; }
+function renderGame() {
+  const g = view.game, me = mySeat();
+  $('roundLabel').textContent = 'ROUND ' + g.round + ' OF ' + g.maxRound + (view.mode === 'tutorial' ? ' · TUTORIAL' : '');
+  $('contractLabel').textContent = 'Lay down: ' + g.contract;
+  // seats
+  $('seats').innerHTML = '';
+  g.seats.forEach((s, i) => {
+    const el = document.createElement('div');
+    el.className = 'seat' + (g.turn === i && g.phase === 'turn' ? ' turn' : '');
+    el.id = 'seat' + i;
+    let meta = '';
+    if (s.rank !== null && s.rank !== undefined && !s.isBot) meta += '<span class="rankpill">RANK ' + s.rank + '</span>';
+    meta += '<span>🂠 ' + s.count + '</span>';
+    meta += s.down ? '<span class="badge down">DOWN</span>' : '<span class="badge notdown">NOT DOWN</span>';
+    if (!s.connected && !s.isBot) meta += '<span class="badge" style="background:#7a1620;color:#fff;">AWAY</span>';
+    if (g.dealer === i) meta += '<span class="badge" style="background:var(--gold);color:var(--ink);">DEALER</span>';
+    if (view.mode === 'multi' && view.public && i !== view.you) meta += '<button class="btn small" style="padding:2px 7px;" onclick="toggleMute(' + i + ')">' + (mutedSeats.has(i) ? '🔊' : '🔇') + '</button>';
+    el.innerHTML = '<div class="bubble" id="bubble' + i + '"></div><div class="nm">' + esc(s.name) + (s.tag ? ' <span class="muted">' + s.tag + '</span>' : '') + '</div><div class="meta">' + meta + '</div>';
+    $('seats').appendChild(el);
+  });
+  // board
+  const board = $('board');
+  if (!g.piles.length) board.innerHTML = '<div class="muted" style="font-style:italic;">No one is down yet.</div>';
+  else {
+    const byOwner = {};
+    g.piles.forEach(p => { (byOwner[p.owner] = byOwner[p.owner] || []).push(p); });
+    board.innerHTML = '';
+    Object.keys(byOwner).forEach(ownerIdx => {
+      const grp = document.createElement('div'); grp.className = 'pilegroup';
+      grp.innerHTML = '<div class="owner">' + esc(g.seats[ownerIdx].name) + '</div>';
+      const row = document.createElement('div'); row.className = 'piles';
+      byOwner[ownerIdx].forEach(p => {
+        const pile = document.createElement('div'); pile.className = 'pile';
+        p.entries.forEach(e => {
+          const wrap = document.createElement('span'); wrap.style.position = 'relative'; wrap.style.display = 'inline-block';
+          const cel = cardEl({ rank: e.rank, suit: e.suit, joker: e.joker, id: 0 }, { locked: e.joker && e.locked, moves: e.joker && p.type === 'run' && !e.locked && e.moves > 0 ? '↻ ' + e.moves + '/3' : '' });
+          pile.appendChild(cel);
+        });
+        row.appendChild(pile);
+      });
+      grp.appendChild(row);
+      board.appendChild(grp);
+    });
+  }
+  // deck & discard
+  $('deckslot').innerHTML = ''; $('deckslot').appendChild(cardEl(null, { big: true }));
+  $('deckcount').textContent = g.deckCount + ' cards';
+  $('discardslot').innerHTML = '';
+  if (g.phase === 'flip' && g.flipCard) $('discardslot').appendChild(cardEl(g.flipCard, { big: true }));
+  else if (g.discardTop) $('discardslot').appendChild(cardEl(g.discardTop, { big: true }));
+  else { const ph = cardEl(null, { big: true }); ph.style.opacity = '.35'; $('discardslot').appendChild(ph); }
+  $('lastdiscval').textContent = cardText(g.lastDiscard);
+  $('lastdiscval').style.color = cardColor(g.lastDiscard);
+  renderHand(g);
+  renderActions(g, me);
+  renderCoach(g, me);
+  // knock button + window bar
+  const kb = $('knockBtn');
+  let showKnock = false;
+  if (g.phase === 'flip') { showKnock = true; kb.textContent = 'KNOCK'; }
+  if (g.phase === 'window' && g.window) {
+    showKnock = g.window.discarder !== view.you;
+    kb.textContent = g.window.nextSeat === view.you ? 'MINE!' : 'KNOCK';
+    if (g.window.knocks.includes(view.you)) showKnock = false;
+  }
+  kb.classList.toggle('on', showKnock);
+  const wb = $('windowbar');
+  if (g.phase === 'window' && g.window) {
+    wb.classList.add('on');
+    const ends = g.window.endsAt || (Date.now() + 5000);
+    cancelAnimationFrame(windowAnim);
+    const tick = () => {
+      const left = Math.max(0, ends - Date.now());
+      $('windowfill').style.width = (left / 50) + '%';
+      if (left > 0 && view && view.game && view.game.phase === 'window') windowAnim = requestAnimationFrame(tick);
+    };
+    tick();
+  } else wb.classList.remove('on');
+  // knock animations
+  const knockKey = g.window ? g.window.knocks.join(',') : '';
+  if (knockKey !== lastKnocks) {
+    const prev = lastKnocks ? lastKnocks.split(',').filter(Boolean).map(Number) : [];
+    (g.window ? g.window.knocks : []).forEach(k => {
+      if (!prev.includes(k)) {
+        const el = $('seat' + k);
+        if (el) { el.classList.remove('knocked'); void el.offsetWidth; el.classList.add('knocked'); }
+        knockSound();
+        if (navigator.vibrate) navigator.vibrate(60);
+      }
+    });
+    lastKnocks = knockKey;
+  }
+  // overlays on phase change
+  if (g.phase !== prevPhase) {
+    $('ovlRoundEnd').classList.toggle('on', g.phase === 'roundEnd');
+    $('ovlGameEnd').classList.toggle('on', g.phase === 'gameEnd');
+    if (g.phase === 'roundEnd') renderRoundEnd(g);
+    if (g.phase === 'gameEnd') renderGameEnd(g);
+    prevPhase = g.phase;
+  } else if (g.phase === 'roundEnd') renderRoundEnd(g);
+  else if (g.phase === 'gameEnd') renderGameEnd(g);
+}
+function renderHand(g) {
+  const hand = $('hand');
+  hand.innerHTML = '';
+  const ids = new Set(g.myHand.map(c => c.id));
+  selected.forEach(id => { if (!ids.has(id)) selected.delete(id); });
+  g.myHand.forEach(c => {
+    const el = cardEl(c, { sel: selected.has(c.id) });
+    attachCardGestures(el, c);
+    hand.appendChild(el);
+  });
+}
+let dragInfo = null;
+function attachCardGestures(el, card) {
+  el.addEventListener('pointerdown', e => {
+    dragInfo = { id: card.id, x: e.clientX, el, moved: false };
+    el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener('pointermove', e => {
+    if (!dragInfo || dragInfo.id !== card.id) return;
+    const dx = e.clientX - dragInfo.x;
+    if (Math.abs(dx) > 9) { dragInfo.moved = true; el.classList.add('dragging'); el.style.transform = 'translateX(' + dx + 'px)'; }
+  });
+  el.addEventListener('pointerup', e => {
+    if (!dragInfo || dragInfo.id !== card.id) return;
+    const dx = e.clientX - dragInfo.x;
+    el.classList.remove('dragging'); el.style.transform = '';
+    if (!dragInfo.moved) {
+      if (selected.has(card.id)) selected.delete(card.id); else selected.add(card.id);
+      dragInfo = null;
+      renderGame();
+      maybeAskPlays();
+      return;
+    }
+    // reorder: step ≈ card overlap pitch (30px)
+    const hand = view.game.myHand;
+    const from = hand.findIndex(c => c.id === card.id);
+    const to = Math.max(0, Math.min(hand.length - 1, from + Math.round(dx / 30)));
+    if (to !== from) {
+      const order = hand.map(c => c.id);
+      order.splice(from, 1); order.splice(to, 0, card.id);
+      view.game.myHand = order.map(id => hand.find(c => c.id === id));
+      send({ t: 'act', a: 'sort', order });
+    }
+    dragInfo = null;
+    renderGame();
+  });
+}
+function statusMsg(g, me) {
+  const name = i => g.seats[i] ? g.seats[i].name : '';
+  if (g.phase === 'arrange') return me.ready ? 'Waiting for everyone to be ready…' : 'Arrange your hand — no clock. Tap READY when you are set.';
+  if (g.phase === 'flip') return '⚡ Flip card! First KNOCK takes it and starts.';
+  if (g.phase === 'window' && g.window) {
+    if (g.window.discarder === view.you) return 'You discarded the ' + cardText(g.window.card) + '. The table is deciding…';
+    if (g.window.nextSeat === view.you) return 'The ' + cardText(g.window.card) + ' is yours FREE with MINE! — or let it pass.';
+    return name(g.window.discarder) + ' discarded the ' + cardText(g.window.card) + '. KNOCK to steal it (+1 penalty card).';
+  }
+  if (g.phase === 'turn') {
+    if (g.turn !== view.you) return name(g.turn) + (g.seats[g.turn].isBot || !g.seats[g.turn].connected ? ' is thinking…' : ' is playing…');
+    if (g.stage === 'draw') return 'Your turn — draw a card.';
+    if (me.down) return 'You are DOWN. Play up to ' + g.playsLeft + ' card(s) on piles, then discard.';
+    return 'Your turn — lay down if you can, then discard.';
+  }
+  if (g.phase === 'roundEnd') return 'Round over!';
+  if (g.phase === 'gameEnd') return 'Game over!';
+  return '';
+}
+</script>
+
+<script>
+/* ================= ACTIONS ================= */
+function btn(label, fn, cls) { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.innerHTML = label; b.onclick = fn; return b; }
+function renderActions(g, me) {
+  $('status').textContent = statusMsg(g, me);
+  const A = $('actions'); A.innerHTML = '';
+  $('readyBtn').classList.toggle('on', g.phase === 'arrange' && !me.ready);
+  if (g.phase === 'arrange') {
+    A.appendChild(btn('Sort: Rank', () => sortHand('rank')));
+    A.appendChild(btn('Sort: Suit', () => sortHand('suit')));
+    if (me.ready) A.appendChild(btn('✔ Ready — waiting…', () => {}, 'gold'));
+  }
+  if (g.phase === 'turn' && g.turn === view.you) {
+    if (g.stage === 'draw') {
+      A.appendChild(btn('Draw from deck', () => send({ t: 'act', a: 'draw', source: 'deck' }), 'gold'));
+      if (g.flipAvailable) A.appendChild(btn('Take the flip card ' + cardText(g.flipAvailable), () => send({ t: 'act', a: 'draw', source: 'flip' })));
+      else if (g.discardTop && !g.mustDeck) A.appendChild(btn('Take discard ' + cardText(g.discardTop), () => send({ t: 'act', a: 'draw', source: 'discard' })));
+    } else if (g.stage === 'act') {
+      if (!me.down && !g.laidThisTurn) A.appendChild(btn('LAY DOWN…', openGroups, 'gold'));
+      if (me.down && g.playsLeft > 0) {
+        const hint = document.createElement('span'); hint.className = 'muted'; hint.style.alignSelf = 'center';
+        hint.textContent = 'Tap one card, then PLAY ON A PILE (' + g.playsLeft + ' left)';
+        A.appendChild(hint);
+        if (selected.size === 1) A.appendChild(btn('PLAY ON A PILE…', () => { const id = [...selected][0]; send({ t: 'act', a: 'playsFor', cardId: id }); }, 'gold'));
+      }
+      const dis = btn('DISCARD', () => {
+        if (selected.size !== 1) { alert('Select exactly one card to discard.'); return; }
+        send({ t: 'act', a: 'discard', cardId: [...selected][0] });
+        selected.clear();
+      }, 'danger');
+      A.appendChild(dis);
+      A.appendChild(btn('Sort: Rank', () => sortHand('rank')));
+      A.appendChild(btn('Sort: Suit', () => sortHand('suit')));
+    }
+  }
+  if (view.mode === 'tutorial') {
+    A.appendChild(btn('📖 RULE BOOK', openRules));
+    A.appendChild(btn('↩ UNDO (tutorial only)', () => send({ t: 'undo' })));
+  }
+}
+function sortHand(by) {
+  const hand = view.game.myHand.slice();
+  const suitOrder = { s: 0, h: 1, d: 2, c: 3, j: 4 };
+  hand.sort((a, b) => {
+    if (a.joker || b.joker) return a.joker ? 1 : -1;
+    if (by === 'rank') return a.rank - b.rank || suitOrder[a.suit] - suitOrder[b.suit];
+    return suitOrder[a.suit] - suitOrder[b.suit] || a.rank - b.rank;
+  });
+  view.game.myHand = hand;
+  send({ t: 'act', a: 'sort', order: hand.map(c => c.id) });
+  renderGame();
+}
+$('readyBtn').onclick = () => send({ t: 'ready' });
+$('knockBtn').onclick = () => {
+  const g = view.game;
+  if (g.phase === 'flip') send({ t: 'knock' });
+  else if (g.phase === 'window' && g.window) {
+    if (g.window.nextSeat === view.you) send({ t: 'mine' });
+    else send({ t: 'knock' });
+  }
+};
+function maybeAskPlays() { /* plays are requested explicitly via the PLAY ON A PILE button */ }
+function renderPlays(m) {
+  const g = view.game;
+  const body = $('playsBody');
+  if (!m.plays.length) { body.innerHTML = '<p>That card does not play on any pile right now.</p>'; }
+  else {
+    body.innerHTML = '';
+    m.plays.forEach(p => {
+      const pile = g.piles.find(x => x.id === p.pileId);
+      const owner = pile ? g.seats[pile.owner].name : '';
+      const pileDesc = pile.type === 'set' ? 'set of ' + rankLabel(pile.rank) + 's' : pile.suitName || ('run of ' + SUIT_GLYPH[pile.suit]);
+      let labels = [];
+      if (p.kind === 'set-add') labels.push({ label: 'Add to ' + owner + "'s " + pileDesc, play: p });
+      if (p.kind === 'run-extend') labels.push({ label: 'Extend ' + owner + "'s " + pileDesc + ' at ' + rankLabel(p.as === 14 ? 1 : p.as) + (p.as === 14 ? ' (high ace)' : ''), play: p });
+      if (p.kind === 'run-replace') {
+        (p.jokerNewAsOptions || []).forEach(nas => labels.push({ label: 'Replace the joker on ' + owner + "'s " + pileDesc + ' — joker moves to ' + rankLabel(nas === 14 ? 1 : nas), play: { ...p, jokerNewAs: nas } }));
+      }
+      labels.forEach(({ label, play }) => {
+        const b = btn(label, () => {
+          send({ t: 'act', a: 'pilePlay', play });
+          selected.clear();
+          $('ovlPlays').classList.remove('on');
+        }, 'big');
+        body.appendChild(b);
+      });
+    });
+  }
+  $('ovlPlays').classList.add('on');
+}
+$('btnCancelPlays').onclick = () => $('ovlPlays').classList.remove('on');
+
+/* ================= LAYDOWN BUILDER ================= */
+function openGroups() {
+  pendingGroups = [];
+  $('groupsTitle').textContent = 'Lay down — ' + view.game.contract;
+  renderPendingGroups();
+  $('ovlGroups').classList.add('on');
+}
+function renderPendingGroups() {
+  const g = view.game;
+  const need = CONTRACT_TYPES[g.round - 1];
+  $('groupsHint').textContent = 'Select ' + need.map(t => t === 'set' ? '3 cards (a set)' : '4 cards (a run)').join(' + ') + ' in your hand, add each group, then LAY DOWN. Groups are exactly 3 / exactly 4 — no more, no less.';
+  $('groupsBody').innerHTML = '<p>Cards selected in your hand: <b>' + selected.size + '</b></p>';
+  $('pendingGroups').innerHTML = pendingGroups.map((gr, i) =>
+    '<span class="groupchip">' + gr.type.toUpperCase() + ': ' + gr.cardIds.map(id => { const c = g.myHand.find(x => x.id === id); return c ? cardText(c) : '?'; }).join(' ') +
+    ' <button class="btn small danger" onclick="removeGroup(' + i + ')">✕</button></span>').join('');
+  $('btnDoLaydown').disabled = pendingGroups.length !== need.length;
+}
+window.removeGroup = i => { pendingGroups.splice(i, 1); renderPendingGroups(); };
+$('btnAddGroup').onclick = () => {
+  const g = view.game;
+  const cards = g.myHand.filter(c => selected.has(c.id));
+  if (cards.length !== 3 && cards.length !== 4) { alert('Select exactly 3 cards for a set or 4 for a run.'); return; }
+  const nats = cards.filter(c => !c.joker);
+  const type = cards.length === 3 ? 'set' : 'run';
+  if (type === 'set' && nats.length && !nats.every(c => c.rank === nats[0].rank)) { alert('A set is 3 cards of the same rank (jokers wild).'); return; }
+  if (type === 'run' && nats.length && !nats.every(c => c.suit === nats[0].suit)) { alert('A run is 4 cards of the SAME suit in sequence (jokers wild).'); return; }
+  pendingGroups.push({ type, cardIds: cards.map(c => c.id) });
+  cards.forEach(c => selected.delete(c.id));
+  renderPendingGroups();
+  renderGame();
+};
+$('btnDoLaydown').onclick = () => {
+  send({ t: 'act', a: 'laydown', groups: pendingGroups });
+  pendingGroups = [];
+  $('ovlGroups').classList.remove('on');
+};
+$('btnCancelGroups').onclick = () => { pendingGroups = []; $('ovlGroups').classList.remove('on'); };
+
+/* ================= OVERLAYS ================= */
+$('btnGameMenu').onclick = () => { $('btnMenuRulebook').style.display = view.mode === 'tutorial' ? 'block' : 'none'; $('ovlMenu').classList.add('on'); };
+$('btnResume').onclick = () => $('ovlMenu').classList.remove('on');
+$('btnMenuRulebook').onclick = () => { $('ovlMenu').classList.remove('on'); openRules(); };
+$('btnMenuQuit').onclick = () => { $('ovlMenu').classList.remove('on'); $('ovlQuit').classList.add('on'); };
+$('btnStay').onclick = () => $('ovlQuit').classList.remove('on');
+$('btnQuitAnyway').onclick = () => { $('ovlQuit').classList.remove('on'); send({ t: 'quit' }); };
+let scoresHold = null;
+$('btnHoldScores').addEventListener('pointerdown', e => {
+  e.preventDefault();
+  renderScoresTable();
+  $('ovlScores').classList.add('on');
+  scoresHold = true;
+});
+['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => $('btnHoldScores').addEventListener(ev, () => { if (scoresHold) { $('ovlScores').classList.remove('on'); scoresHold = false; } }));
+function scoresRows(g) {
+  return g.seats.map((s, i) => '<tr><td>' + esc(s.name) + (i === g.outSeat ? ' 🏃 OUT' : '') + '</td><td class="n">' + (s.roundScores[g.round - 1] !== undefined ? s.roundScores[g.round - 1] : '—') + '</td><td class="n"><b>' + s.total + '</b></td></tr>').join('');
+}
+function renderScoresTable() {
+  const g = view.game;
+  $('scoresBody').innerHTML = '<table class="scores"><tr><th>Player</th><th class="n">This round</th><th class="n">Total</th></tr>' + scoresRows(g) + '</table><p class="muted" style="color:#555;">Lowest total wins. Points are bad!</p>';
+}
+function renderRoundEnd(g) {
+  $('roundEndTitle').textContent = 'Round ' + g.round + ' over — ' + (g.seats[g.outSeat] ? g.seats[g.outSeat].name : '') + ' went out!';
+  let html = '<table class="scores"><tr><th>Player</th><th class="n">Round</th><th class="n">Total</th></tr>' + scoresRows(g) + '</table>';
+  html += g.seats.map(s => '<div style="margin-top:8px;"><b>' + esc(s.name) + '</b><div style="display:flex; gap:2px; flex-wrap:wrap; margin-top:3px;">' + (s.hand || []).map(c => { const el = cardEl(c, { mini: true }); return el.outerHTML; }).join('') + '</div></div>').join('');
+  $('roundEndBody').innerHTML = html;
+}
+$('btnNextRound').onclick = () => send({ t: 'next' });
+function renderGameEnd(g) {
+  const placeWord = p => ['🥇 1st', '🥈 2nd', '🥉 3rd', '4th'][p - 1] || p + 'th';
+  const rows = g.seats.map((s, i) => ({ s, place: g.places ? g.places[i] : 0 })).sort((a, b) => a.place - b.place);
+  $('gameEndBody').innerHTML = '<table class="scores">' + rows.map(({ s, place }) => '<tr><td>' + placeWord(place) + '</td><td>' + esc(s.name) + '</td><td class="n"><b>' + s.total + '</b> pts</td></tr>').join('') + '</table><p class="muted" style="color:#555;">Rank and records have been updated. Lowest points wins — a tie is a tie.</p>';
+}
+$('btnRematch').onclick = () => send({ t: 'rematch' });
+$('btnToLobby').onclick = () => {
+  $('ovlGameEnd').classList.remove('on'); prevPhase = '';
+  if (view.mode === 'multi') send({ t: 'toLobby' });
+  else send({ t: 'leaveRoom' });
+};
+
+/* ================= TUTORIAL COACH ================= */
+function handPointsJS(hand) { return hand.reduce((t, c) => t + (c.joker ? 50 : c.rank === 1 ? 20 : c.rank >= 11 ? 10 : c.rank), 0); }
+function renderCoach(g, me) {
+  const coach = $('coach');
+  if (view.mode !== 'tutorial') { coach.classList.remove('on'); return; }
+  coach.classList.add('on');
+  let html = '<b>Coach:</b> Your hand is worth <b>' + handPointsJS(g.myHand) + '</b> points if someone goes out now.';
+  const danger = g.seats.filter((s, i) => i !== view.you && s.down && s.count <= 3);
+  if (danger.length) html += '<br>⚠️ <b>Danger:</b> ' + danger.map(s => esc(s.name) + ' is down to ' + s.count + ' cards').join(', ') + ' — the round could end any turn. Shed points!';
+  if (g.phase === 'turn' && g.turn === view.you && g.stage === 'act') {
+    if (!me.down) {
+      const grp = findGroupingJS(g.myHand, CONTRACT_TYPES[g.round - 1]);
+      if (grp) html += '<br>💡 <b>Suggested:</b> you can lay down now: ' + grp.map(gr => gr.cards.map(cardText).join(' ')).join(' + ') + '. Lay down fast — first down gets the first pile plays.';
+      else html += '<br>💡 <b>Suggested:</b> no laydown yet. Discard a high-point card that is not building toward your contract.';
+    } else {
+      html += '<br>💡 <b>Suggested:</b> play cards onto any piles (up to 3), then discard your highest dead card.';
+    }
+  }
+  coach.innerHTML = html;
+}
+function findGroupingJS(hand, types) {
+  function isSet(cards) { const n = cards.filter(c => !c.joker); return n.length && n.every(c => c.rank === n[0].rank); }
+  function isRun(cards) {
+    const n = cards.filter(c => !c.joker);
+    if (!n.length || !n.every(c => c.suit === n[0].suit)) return false;
+    const vals = n.map(c => c.rank);
+    for (const aceHigh of [false, true]) {
+      const v = vals.map(x => (x === 1 && aceHigh) ? 14 : x).sort((a, b) => a - b);
+      if (new Set(v).size !== v.length) continue;
+      if (v[v.length - 1] - v[0] <= 3) return true;
+    }
+    return false;
+  }
+  function combos(arr, k, start, cur, out) { if (cur.length === k) { out.push(cur.slice()); return; } for (let i = start; i < arr.length; i++) { cur.push(arr[i]); combos(arr, k, i + 1, cur, out); cur.pop(); } }
+  function search(idx, used, groups) {
+    if (idx === types.length) return groups;
+    const avail = hand.filter(c => !used.has(c.id));
+    const cand = []; combos(avail, types[idx] === 'set' ? 3 : 4, 0, [], cand);
+    for (const g of cand) {
+      if (types[idx] === 'set' ? !isSet(g) : !isRun(g)) continue;
+      g.forEach(c => used.add(c.id));
+      const r = search(idx + 1, used, [...groups, { type: types[idx], cards: g }]);
+      if (r) return r;
+      g.forEach(c => used.delete(c.id));
+    }
+    return null;
+  }
+  return search(0, new Set(), []);
+}
+
+/* ================= RULES ================= */
+function openRules() {
+  $('rulesBody').innerHTML = `
+  <h3>1. The Game</h3>
+  <p>4 players. Two decks shuffled together with 4 jokers — 108 cards. Jokers are wild.</p>
+  <p>11 cards each. 7 rounds.</p>
+  <p><b>Points are BAD.</b> Lowest total score after Round 7 wins. A tie is a tie.</p>
+  <h3>2. The Contracts</h3>
+  <p>Each round you must lay down <b>exactly</b> the contract — never more groups, never fewer.</p>
+  <p><b>R1</b> — 2 sets of 3<br><b>R2</b> — set of 3 + run of 4<br><b>R3</b> — 2 runs of 4<br><b>R4</b> — 3 sets of 3<br><b>R5</b> — 2 sets of 3 + run of 4<br><b>R6</b> — set of 3 + 2 runs of 4<br><b>R7</b> — 3 runs of 4</p>
+  <h3>3. Sets &amp; Runs</h3>
+  <p>A <b>set</b> is exactly 3 cards of one rank. Suit does not matter.</p>
+  <p>A <b>run</b> is exactly 4 cards, same suit, in sequence.</p>
+  <p>Aces are low (A-2-3-4) or high (J-Q-K-A). They never wrap around.</p>
+  <p>Duplicates are legal everywhere — it's two decks. Six 5s is two sets of 5s.</p>
+  <p>Every group needs at least 1 natural card. No all-joker groups.</p>
+  <p>Once laid down, piles are never merged, split, or newly created. They only grow when players play cards onto them.</p>
+  <h3>4. Starting a Round</h3>
+  <p>The dealer rotates left each round.</p>
+  <p>After the deal, arrange your hand as long as you like — no clock — then tap <b>READY</b>.</p>
+  <p>The dealer flips the top card. It's a pure speed race: the first player to knock takes it and takes the first turn.</p>
+  <p>A joker can never be the flip card — it gets shuffled back into the deck and a new card flips.</p>
+  <p>If nobody knocks, the player left of the dealer may take the flip card, or draw from the deck instead.</p>
+  <h3>5. Your Turn</h3>
+  <p>Draw a card — the deck, or the live discard when it's offered.</p>
+  <p>If you can complete your contract and haven't laid down yet, you may lay down. But on that turn you cannot play on piles.</p>
+  <p>If you're already down, you may play up to 3 cards from your hand onto <b>any</b> piles on the board.</p>
+  <p>End your turn by discarding 1 card. The discard does not count against your 3 pile plays.</p>
+  <p>Not down yet? You can never play on piles.</p>
+  <p>You may rearrange your hand at any time.</p>
+  <p>Lay down your last cards (possible in Rounds 6–7) and you go out instantly.</p>
+  <p>A player who hasn't laid down can never hold fewer than 11 cards.</p>
+  <p>If the deck runs out, the discard pile is reshuffled into a new deck.</p>
+  <h3>6. Knocking</h3>
+  <p>When anyone discards, a <b>5-second window</b> opens for the whole table.</p>
+  <p>Knocks are public and instant — and a knock is <b>binding</b>. No take-backs.</p>
+  <p>Winners are decided by clockwise priority from the discarder.</p>
+  <p>If you're the <b>next player</b>, your button says <b>MINE!</b> Press it to stop the clock, take the card free, and start your turn.</p>
+  <p>Knock and win from any other seat: you take the discard <b>plus 1 penalty card</b> from the deck — and you do <b>not</b> get the turn.</p>
+  <p>Lose the knock? You get nothing and pay nothing.</p>
+  <p>If nobody wins the window, the next player starts their turn and may take the discard or draw from the deck.</p>
+  <p>Only the newest discard is ever live. Once it's covered, it's dead forever — even if it becomes the top card again.</p>
+  <p>You can't re-discard a card you just picked up this turn, unless you hold its duplicate.</p>
+  <h3>7. Jokers</h3>
+  <p>A joker in a <b>set</b> stands for that rank and never moves.</p>
+  <p>A joker in a <b>run</b> stands for the card in its slot. It can only move when a player replaces it with the natural card it represents.</p>
+  <p>The replacing player chooses its new legal spot in that same run — either end is allowed — and the replacement counts as 1 of their 3 pile plays.</p>
+  <p>Each joker can move only <b>3 times per round</b>, total, across all players. On the 3rd move it locks forever as that card — shown upside down with a red lock.</p>
+  <h3>8. Going Out &amp; Scoring</h3>
+  <p>The round ends the moment a player plays or discards their last card. That player scores <b>0</b> for the round.</p>
+  <p>Everyone else scores the cards left in their hand:</p>
+  <p>Number cards = face value<br>J / Q / K = 10<br>Ace = 20<br>Joker = 50</p>
+  <h3>9. Rank &amp; Records</h3>
+  <p>One rank covers single player and multiplayer. Start at 0, never below 0, max 100.</p>
+  <p>1st place <b>+2</b> · 2nd <b>+1</b> · 3rd <b>−1</b> · 4th <b>−2</b></p>
+  <p>Tied players share the placement and its points.</p>
+  <p>Quitting or dropping out before a game ends costs <b>−2 rank</b>, and the game does not count in your records.</p>
+  <p>Only finished games count toward records.</p>
+  <p><i>Coaching and Undo exist only in the Tutorial. In a real game, you're on your own.</i></p>`;
+  $('ovlRules').classList.add('on');
+}
+$('btnCloseRules').onclick = () => $('ovlRules').classList.remove('on');
+
+/* ================= CHAT ================= */
+$('quickrow').innerHTML = QUICK_PICKS.map(q => '<button data-q="' + esc(q) + '">' + esc(q) + '</button>').join('');
+$('quickrow').querySelectorAll('button').forEach(b => b.onclick = () => send({ t: 'chat', text: b.dataset.q, quick: true }));
+$('chatfab').onclick = () => $('chatpanel').classList.toggle('on');
+$('btnCloseChat').onclick = () => $('chatpanel').classList.remove('on');
+$('btnSendChat').onclick = () => { const v = $('chatinput').value.trim(); if (v) { send({ t: 'chat', text: v }); $('chatinput').value = ''; } };
+$('chatinput').addEventListener('keydown', e => { if (e.key === 'Enter') $('btnSendChat').click(); });
+window.toggleMute = i => { if (mutedSeats.has(i)) mutedSeats.delete(i); else mutedSeats.add(i); renderGame(); };
+function onChat(m) {
+  if (view && view.public && mutedSeats.has(m.seat) && m.seat !== view.you) return;
+  const log = $('chatlog');
+  const div = document.createElement('div');
+  div.innerHTML = '<span class="who">' + esc(m.name) + (m.tag ? ' ' + m.tag : '') + ':</span> ' + esc(m.text);
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+  if (view && view.inGame) {
+    const b = $('bubble' + m.seat);
+    if (b) { b.textContent = m.text; b.style.display = 'block'; setTimeout(() => { b.style.display = 'none'; }, 3200); }
+  }
+}
+
+/* ================= SOUND ================= */
+let audioCtx = null;
+function knockSound() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const t = audioCtx.currentTime;
+    [0, 0.14].forEach(off => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(160, t + off); o.frequency.exponentialRampToValueAtTime(60, t + off + 0.09);
+      g.gain.setValueAtTime(0.5, t + off); g.gain.exponentialRampToValueAtTime(0.001, t + off + 0.1);
+      o.connect(g); g.connect(audioCtx.destination); o.start(t + off); o.stop(t + off + 0.11);
+    });
+  } catch (e) { /* silent mode / unsupported: haptics still fire */ }
+}
+
+/* ================= INSTALL & SW ================= */
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; showInstallHint(); });
+function isStandalone() { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone; }
+function showInstallHint() {
+  if (isStandalone() || localStorage.getItem('bertha_install_dismissed')) return;
+  const hint = $('installhint');
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  if (deferredInstall) hint.innerHTML = '<b>📲 Install Big Bertha:</b> <button class="btn small gold" id="btnInstall">Add to Home Screen</button> <button class="btn small" id="btnInstallNo">Later</button>';
+  else if (ios) hint.innerHTML = '<b>📲 Install Big Bertha:</b> tap the Share button, then “Add to Home Screen”. <button class="btn small" id="btnInstallNo">Got it</button>';
+  else return;
+  hint.style.display = 'block';
+  const go = $('btnInstall'); if (go) go.onclick = async () => { await deferredInstall.prompt(); localStorage.setItem('bertha_install_dismissed', '1'); hint.style.display = 'none'; };
+  $('btnInstallNo').onclick = () => { localStorage.setItem('bertha_install_dismissed', '1'); hint.style.display = 'none'; };
+}
+if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(() => {}); }
+showInstallHint();
+connect();
+</script>
+</body>
+</html>

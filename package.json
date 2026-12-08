@@ -1,0 +1,1 @@
+{"dependencies":{"ws":"^8.18.0"},"description":"Big Bertha — 4-player family card game. Single player vs bots, online multiplayer rooms, accounts, records, ranking. Installable PWA.","engines":{"node":">=20"},"main":"server.js","name":"big-bertha","private":true,"scripts":{"icons":"node scripts/gen-icons.js","start":"node server.js"},"version":"1.0.0"}

@@ -1070,9 +1070,19 @@ function cardUsefulness(game, seatIdx, card) {
   }
   const hand2 = [...s.hand, card];
   if (!findGroupings(s.hand, currentContract(game)).length && findGroupings(hand2, currentContract(game)).length) return 3;
+  /* Speculative value is plan value, and a plan is only worth something
+     while it can still happen (Fix 1): copy accounting (see
+     accountedNaturals / setPlanLive / runPlanLiveForPair) zeroes the
+     pair-maker and suit-proximity values when every plan the card feeds
+     is publicly dead. The completion value above (3) uses cards already
+     in hand and is never discounted. */
+  const acc = accountedNaturals(game, hand2);
   let u = 0;
-  if (s.hand.some(c => !c.joker && c.rank === card.rank)) u = Math.max(u, 1.1);
-  if (s.hand.some(c => !c.joker && c.suit === card.suit && Math.abs(c.rank - card.rank) <= 2 && c.rank !== card.rank)) u = Math.max(u, 0.7);
+  if (s.hand.some(c => !c.joker && c.rank === card.rank)) {
+    if (setPlanLive(game, hand2, card.rank, acc)) u = Math.max(u, 1.1);
+  }
+  const prox = s.hand.filter(c => !c.joker && c.suit === card.suit && Math.abs(c.rank - card.rank) <= 2 && c.rank !== card.rank);
+  if (prox.length && prox.some(pc => runPlanLiveForPair(game, hand2, card, pc, acc))) u = Math.max(u, 0.7);
   return u;
 }
 function assessClaim(game, seatIdx, card, kind) {
@@ -1101,6 +1111,30 @@ function assessClaim(game, seatIdx, card, kind) {
       const plausible = card.joker || interest.some(it => !it.joker && (it.rank === card.rank || (it.suit === card.suit && Math.abs(it.rank - card.rank) <= 2)));
       if (plausible) denial = 1.6;
     }
+  }
+  /* Knock discipline (Fix 3): a PENALTY knock for a high card (10+
+     points) on speculation alone (u < 3 — the card completes nothing
+     for the bot) is refused unless taking it also denies the free-taker
+     something real, judged on public information only: the free-taker
+     is the score leader or is down, AND the card plausibly serves them
+     — it matches their tracked interest (takes / knock interest), or,
+     when they are down, it plays on a board pile (botGiftTo's test
+     against their own piles included via the board-wide check). When
+     in doubt, refuse: the bot keeps its 9-point penalty card and its
+     points. Free takes (mine / draw / flip) are not gated here. */
+  if (kind === 'knock' && u < 3 && cardPoints(card) >= 10) {
+    let denyStrong = false;
+    if (freeSeat >= 0 && freeSeat !== seatIdx) {
+      const f = game.seats[freeSeat];
+      const totals = game.seats.map(x => x.total);
+      const leader = totals.indexOf(Math.min(...totals));
+      if (leader === freeSeat || f.down) {
+        if (f.down) denyStrong = botGiftTo(game, card, freeSeat)
+          || boardPiles(game).some(p => pilePlaysFor(card, pileView(p)).length > 0);
+        else denyStrong = interestOf(game, freeSeat).some(it => !it.joker && (it.rank === card.rank || (it.suit === card.suit && Math.abs(it.rank - card.rank) <= 2)));
+      }
+    }
+    if (!denyStrong) return false;
   }
   const burden = Math.max(0, s.hand.length - 11) * 0.35; // every extra card is dead weight
   let score = u * 2 + denial - exposure - burden + R(-0.4, 0.4);
@@ -1173,6 +1207,158 @@ function cardsInAnyGroup(hand, contract) {
   }
   return inGroup;
 }
+/* ---------------- Dead-plan accounting & round pressure (Fixes 1-2) ----
+   Bots used to value and protect PLANS — a pair, two cards toward a
+   run — forever, blind to whether the cards that would complete the
+   plan were already publicly gone. These helpers give the bot the same
+   card counting a human at the table does: with two decks there are 8
+   natural copies of every rank and 2 of every suit-rank slot, and a
+   copy is ACCOUNTED once it is publicly located — in the bot's own
+   hand, locked into a board pile (natural entries only; a joker in a
+   pile represents a rank but is not a natural copy of it), or recorded
+   in game.track.discards. Opponents' hands are never counted (hidden
+   information stays hidden). */
+function accountedNaturals(game, hand) {
+  const byRank = new Map(), bySlot = new Map();
+  const add = c => {
+    if (!c || c.joker) return;
+    byRank.set(c.rank, (byRank.get(c.rank) || 0) + 1);
+    const k = c.suit + ':' + c.rank;
+    bySlot.set(k, (bySlot.get(k) || 0) + 1);
+  };
+  (hand || []).forEach(add);
+  game.seats.forEach(seat => (seat.piles || []).forEach(p => p.entries.forEach(e => add(e.card))));
+  (((game.track || {}).discards) || []).forEach(add);
+  return { byRank, bySlot };
+}
+/* Does the current contract contain a group of this type? A pair in a
+   round whose contract has no set is not set material at all, and a run
+   plan in a set-only round is not a plan (Fix 1c). An unknown contract
+   shape (test stubs) stays permissive rather than killing plans. */
+function contractHas(game, type) {
+  const c = currentContract(game);
+  if (!Array.isArray(c)) return true;
+  return c.some(sp => sp.t === type);
+}
+function asValues(card) { return card.rank === 1 ? [1, 14] : [card.rank]; }
+/* Is the SET plan on `rank` still completable? With h naturals and j
+   jokers of the rank in hand, the plan still needs need = 3 - h - j
+   more naturals (0 means the group is already complete in hand — done,
+   not a plan, and always "live"). It is DEAD when the naturals still
+   publicly unaccounted for (8 minus the accounted tally, which includes
+   the hand itself) are fewer than the plan needs. */
+function setPlanLive(game, hand, rank, acc) {
+  if (!contractHas(game, 'set')) return false;
+  const h = hand.filter(c => !c.joker && c.rank === rank).length;
+  const j = hand.filter(c => c.joker).length;
+  const need = Math.max(0, 3 - h - j);
+  if (!need) return true;
+  return (8 - (acc.byRank.get(rank) || 0)) >= need;
+}
+/* Is the RUN window (suit, slots lo..lo+3) still completable from
+   `hand`? A slot the hand does not already cover is a DEAD END when
+   both natural copies of that suit-rank are publicly accounted and no
+   joker is left to cover it; the window is dead when its dead ends
+   outnumber the jokers in hand. Slots whose natural is merely unseen
+   (in the deck or a hidden hand) stay live — only public certainty
+   kills a plan. */
+function runWindowLive(game, hand, suit, lo, acc) {
+  if (!contractHas(game, 'run')) return false;
+  const covered = new Set();
+  for (const c of hand) {
+    if (c.joker || c.suit !== suit) continue;
+    for (const v of asValues(c)) if (v >= lo && v <= lo + 3) covered.add(v);
+  }
+  const jokers = hand.filter(c => c.joker).length;
+  let deadEnds = 0;
+  for (let v = lo; v <= lo + 3; v++) {
+    if (covered.has(v)) continue;
+    const rank = v === 14 ? 1 : v;
+    if ((acc.bySlot.get(suit + ':' + rank) || 0) >= 2) deadEnds++;
+  }
+  return deadEnds <= jokers;
+}
+/* Do cards A and B (same suit) share at least one LIVE run window? The
+   run plan a proximity pair feeds is any 4-window containing both
+   cards' slots; the plan is dead only when every such window is. */
+function runPlanLiveForPair(game, hand, cardA, cardB, acc) {
+  if (cardA.suit !== cardB.suit) return false;
+  for (let lo = 1; lo <= 11; lo++) {
+    const inW = v => v >= lo && v <= lo + 3;
+    if (!asValues(cardA).some(inW) || !asValues(cardB).some(inW)) continue;
+    if (runWindowLive(game, hand, cardA.suit, lo, acc)) return true;
+  }
+  return false;
+}
+/* cardsInAnyGroup marks cards belonging to a single group completable
+   from the hand itself (naturals + jokers in hand reach the group
+   size). Such a group needs no future card, so copy accounting can
+   never call it dead; the liveness gate is applied anyway, group by
+   group, so the rule stays uniform — a marked set group is live iff
+   setPlanLive says so (an in-hand group has need 0), a marked run
+   group iff its window is live. */
+function liveSingleGroupIds(game, seatIdx, acc) {
+  const s = game.seats[seatIdx];
+  const all = cardsInAnyGroup(s.hand, currentContract(game));
+  if (!all.size) return all;
+  const out = new Set();
+  const jokers = s.hand.filter(c => c.joker).length;
+  if (contractHas(game, 'set')) {
+    const byRank = {};
+    s.hand.filter(c => !c.joker).forEach(c => { (byRank[c.rank] = byRank[c.rank] || []).push(c); });
+    for (const r of Object.keys(byRank)) {
+      const cs = byRank[r];
+      if (cs.length + jokers >= 3 && cs.some(c => all.has(c.id)) && setPlanLive(game, s.hand, Number(r), acc)) {
+        cs.forEach(c => out.add(c.id));
+      }
+    }
+  }
+  if (contractHas(game, 'run')) {
+    const suits = [...new Set(s.hand.filter(c => !c.joker).map(c => c.suit))];
+    for (const suit of suits) {
+      const cards = s.hand.filter(c => !c.joker && c.suit === suit);
+      for (let lo = 1; lo <= 11; lo++) {
+        const fit = cards.filter(c => asValues(c).some(o => o >= lo && o <= lo + 3));
+        const distinct = new Set(fit.map(c => c.rank)).size;
+        if (distinct + jokers >= 4 && distinct >= 2 && fit.some(c => all.has(c.id)) && runWindowLive(game, s.hand, suit, lo, acc)) {
+          fit.forEach(c => out.add(c.id));
+        }
+      }
+    }
+  }
+  // jokers marked as group material ride along with any live group
+  if (out.size) s.hand.forEach(c => { if (c.joker && all.has(c.id)) out.add(c.id); });
+  return out;
+}
+/* Round-end pressure, 0..1 (Fix 2): how urgently a bot should stop
+   protecting speculative plans and shed points instead. Two public
+   signals: the deck running down (it starts at ~63 after the deal;
+   pressure ramps in from PRESSURE_DECK_START cards down to full at
+   PRESSURE_DECK_END), and a DOWN opponent closing on out (a threat
+   ladder by their hand size). The higher signal wins. */
+const PRESSURE_DECK_START = 40;
+const PRESSURE_DECK_END = 8;
+const SHED_PRESSURE_W = 0.15; // extra shed pull per point of card value at full pressure
+function threatPressure(handSize) {
+  if (handSize <= 2) return 1;
+  if (handSize === 3) return 0.85;
+  if (handSize === 4) return 0.55;
+  if (handSize === 5) return 0.3;
+  return 0;
+}
+function botRoundPressure(game, seatIdx) {
+  let p = 0;
+  const deckLen = game.deck ? game.deck.length : 63;
+  if (deckLen <= PRESSURE_DECK_START) {
+    p = Math.max(p, Math.min(1, (PRESSURE_DECK_START - deckLen) / (PRESSURE_DECK_START - PRESSURE_DECK_END)));
+  }
+  for (let i = 0; i < game.seats.length; i++) {
+    if (i === seatIdx) continue;
+    const o = game.seats[i];
+    if (o.down) p = Math.max(p, threatPressure(o.hand.length));
+  }
+  return p;
+}
 /* May this card legally be discarded right now? Exactly what doDiscard
    will accept: Shake-And-Bake — a card just picked up from the discard
    pile may not be re-discarded this turn unless the hand also holds its
@@ -1241,28 +1427,98 @@ function chooseBotDiscard(game, seatIdx) {
     }
   }
   const pool = nonJokers.length ? nonJokers : legal;
-  const grouping = !s.down ? chooseBotGrouping(game, seatIdx) : null;
-  const keepIds = new Set();
-  if (grouping) grouping.forEach(g => g.cards.forEach(c => keepIds.add(c.id)));
-  if (!s.down) cardsInAnyGroup(s.hand, currentContract(game)).forEach(id => keepIds.add(id));
+  /* A DOWN bot follows its own discard policy (Fix 4, below): it can
+     never lay down again, so plan protection is meaningless there. */
+  if (s.down) return chooseDownBotDiscard(game, seatIdx, pool);
+  const acc = accountedNaturals(game, s.hand);
+  const pressure = botRoundPressure(game, seatIdx);
+  const specScale = 1 - pressure; // speculative keeps fade as round-end pressure rises (Fix 2)
+  const grouping = chooseBotGrouping(game, seatIdx);
+  const groupingIds = new Set();
+  if (grouping) grouping.forEach(g => g.cards.forEach(c => groupingIds.add(c.id)));
+  const singleIds = liveSingleGroupIds(game, seatIdx, acc);
   let best = null, bestScore = 1e9;
   for (const card of pool) {
     let keep = 0;
-    if (keepIds.has(card.id)) keep += 6;
+    if (groupingIds.has(card.id)) keep += 6; // a full legal laydown: protected at every pressure
+    else if (singleIds.has(card.id)) keep += 6 * specScale; // one group of a contract is still just a plan
     if (card.joker) keep += 7;
-    if (!card.joker && s.hand.some(c => c.id !== card.id && !c.joker && c.rank === card.rank)) keep += 3;
-    if (!card.joker && s.hand.some(c => c.id !== card.id && !c.joker && c.suit === card.suit && Math.abs(c.rank - card.rank) <= 2 && c.rank !== card.rank)) keep += s.hand.length > 14 ? 1.2 : 2.5;
-    if (s.down) { const piles = boardPiles(game); if (piles.some(p => pilePlaysFor(card, pileView(p)).length)) keep += 5; }
-    // gift risk: left player is most dangerous
+    if (!card.joker && s.hand.some(c => c.id !== card.id && !c.joker && c.rank === card.rank)) {
+      // pair keep — only while the set plan it feeds is still alive
+      // (Fix 1); setPlanLive is also false in rounds whose contract has
+      // no set, where a pair is not set material at all (Fix 1c)
+      if (setPlanLive(game, s.hand, card.rank, acc)) keep += 3 * specScale;
+    }
+    if (!card.joker) {
+      const prox = s.hand.filter(c => c.id !== card.id && !c.joker && c.suit === card.suit && Math.abs(c.rank - card.rank) <= 2 && c.rank !== card.rank);
+      // suit-proximity keep — only while a run window the pair of cards
+      // feeds is still alive (Fix 1)
+      if (prox.length && prox.some(pc => runPlanLiveForPair(game, s.hand, card, pc, acc))) {
+        keep += (s.hand.length > 14 ? 1.2 : 2.5) * specScale;
+      }
+    }
+    // gift risk: left player is most dangerous (unchanged by pressure —
+    // a bot under pressure still prefers a safe shed over a gift)
     let gift = 0;
     if (!card.joker) {
       if (leftSeat.down) { const piles = boardPiles(game); if (piles.some(p => pilePlaysFor(card, pileView(p)).length)) gift += 4; }
       if (leftInterest.some(it => !it.joker && (it.rank === card.rank || (it.suit === card.suit && Math.abs(it.rank - card.rank) <= 2)))) gift += 3;
     }
-    const score = keep + gift - cardPoints(card) / 8;
+    const score = keep + gift - cardPoints(card) / 8 - cardPoints(card) * pressure * SHED_PRESSURE_W;
     if (score < bestScore) { bestScore = score; best = card; }
   }
   return best || pool[0] || s.hand[0];
+}
+/* DOWN-BOT DISCARD POLICY (Fix 4, user-specified): a down bot cannot
+   lay down again, so pairs and group material are just points — ALL
+   keep protection is off, and pile plays have already been taken this
+   turn (botPilePlays runs first). Priority:
+   (1) a card with a legal pile play on the current board is protected
+       — it will be played next turn; shed one only when every legal
+       discard is playable.
+   (2) among non-playing cards, avoid a DIRECT GIFT to the next (left)
+       player — the card plays onto the left player's own piles
+       (botGiftTo) or matches their tracked interest — while a
+       comparably priced safe card exists: within DOWN_GIFT_TOLERANCE
+       points of the priciest gift (an Ace gift is worth avoiding
+       unless the only safe sheds are small change).
+   (3) otherwise shed STRICTLY by points descending (Ace 20, face 10,
+       then numbers): the fastest cut to the score the bot eats if the
+       round ends.
+   Forced shed of a playable card (case 1 exhausted): gift risk first —
+   a playable shed will likely be taken and played by an opponent, so
+   give away the least — then points ASCENDING: the cheapest playable
+   card is the smallest gift, and the bot keeps its bigger plays for
+   its own piles next turn.
+   The joker rules are NOT re-decided here: the caller has already
+   applied them, so `pool` excludes jokers unless Exception A forced
+   them in — in which case a joker is the only thing that can be shed
+   and every branch below returns one. */
+const DOWN_GIFT_TOLERANCE = 10;
+function chooseDownBotDiscard(game, seatIdx, pool) {
+  if (!pool.length) return null;
+  const leftIdx = (seatIdx + 1) % 4;
+  const leftInterest = interestOf(game, leftIdx);
+  const piles = boardPiles(game);
+  const playable = c => piles.some(p => pilePlaysFor(c, pileView(p)).length > 0);
+  const directGift = c => !c.joker && (botGiftTo(game, c, leftIdx)
+    || leftInterest.some(it => !it.joker && (it.rank === c.rank || (it.suit === c.suit && Math.abs(it.rank - c.rank) <= 2))));
+  const byPointsDesc = (a, b) => cardPoints(b) - cardPoints(a);
+  const nonPlaying = pool.filter(c => !playable(c));
+  if (nonPlaying.length) {
+    const gifts = nonPlaying.filter(directGift);
+    if (!gifts.length) return nonPlaying.slice().sort(byPointsDesc)[0];
+    const priciestGift = Math.max(...gifts.map(cardPoints));
+    const safePriced = nonPlaying.filter(c => !directGift(c) && cardPoints(c) >= priciestGift - DOWN_GIFT_TOLERANCE);
+    if (safePriced.length) return safePriced.sort(byPointsDesc)[0];
+    return nonPlaying.slice().sort(byPointsDesc)[0];
+  }
+  // every legal discard is playable: shed the least damaging one
+  return pool.slice().sort((a, b) => {
+    const g = (directGift(a) ? 1 : 0) - (directGift(b) ? 1 : 0);
+    if (g) return g;
+    return cardPoints(a) - cardPoints(b);
+  })[0];
 }
 function botTakeTurn(game, seatIdx) {
   if (game.paused) return; // a paused (solo) game never advances

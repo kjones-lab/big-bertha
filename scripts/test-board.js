@@ -122,7 +122,7 @@ check('rank edit prompts and validates 0-100 before sending',
 
 /* ============ Item 5 leftovers ============ */
 check('no selection-count row remains anywhere', !html.includes('id="selcount"') && !html.includes('selcountTxt') && !html.includes('btnClearSel'));
-check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v22-sounds'));
+check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v23-discardfix'));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL CHECKS PASSED');
 process.exit(failures ? 1 : 0);

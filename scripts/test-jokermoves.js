@@ -46,8 +46,8 @@ check('viewer badge is sized up for the 54x76 cards',
   /#boardBigBody \.movetag\{font-size:11px;/.test(html));
 check('the view payload already carried moves (no server change needed)',
   serverSrc.includes('moves: e.moves, locked: e.moves >= 3'));
-check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v21-drawtap'));
-check('service-worker cache bumped to bertha-shell-v22', sw.includes("const CACHE = 'bertha-shell-v22';"));
+check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v22-sounds'));
+check('service-worker cache bumped to bertha-shell-v23', sw.includes("const CACHE = 'bertha-shell-v23';"));
 
 /* ---------- DOM / geometry ---------- */
 const PUB = path.join(ROOT, 'public');

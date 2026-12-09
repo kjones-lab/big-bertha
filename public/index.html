@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v21-drawtap -->
+<!-- bertha-client: select-laydown-v22-sounds -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -502,6 +502,7 @@ a{color:var(--gold);}
     <button class="btn big" id="btnResume">Resume game</button>
     <button class="btn big" id="btnMenuSave" style="display:none;">💾 SAVE &amp; LEAVE</button>
     <button class="btn big" id="btnMenuRulebook" style="display:none;">📖 Rule Book</button>
+    <button class="btn big" id="btnMenuSounds">🔊 SOUNDS: ON</button>
     <button class="btn danger big" id="btnMenuQuit">Quit game</button>
   </div>
 </div>
@@ -561,6 +562,7 @@ function connect() {
   ws = new WebSocket(proto + '//' + location.host);
   ws.onopen = () => {
     $('connbanner').classList.remove('on');
+    bbPrevSnap = null; // a (re)connect must never replay sounds: the next state only re-arms the diff
     const token = localStorage.getItem('bertha_token');
     if (token) ws.send(JSON.stringify({ t: 'auth', token }));
     else show('scr-setup');
@@ -647,6 +649,7 @@ function syncPauseOverlay() {
 function gameGoneNotice() {
   view = null;
   prevPhase = '';
+  bbPrevSnap = null;
   selected.clear(); selOrder = [];
   if (typeof bbSetScores === 'function') bbSetScores(false);
   if (typeof bbSetBoard === 'function') bbSetBoard(false);
@@ -693,8 +696,8 @@ function handle(m) {
   if (m.t === 'records') { acct = m.acct; refreshAdminBtn(); renderRecords(); }
   if (m.t === 'adminUsers') { renderAdminUsers(m); }
   if (m.t === 'transferCode') { $('transferOut').textContent = m.code; }
-  if (m.t === 'leftRoom') { view = null; $('connbanner').classList.remove('on'); $('ovlPause').classList.remove('on'); if (typeof bbSetBoard === 'function') bbSetBoard(false); show('scr-menu'); }
-  if (m.t === 'booted') { view = null; $('connbanner').classList.remove('on'); $('ovlPause').classList.remove('on'); if (typeof bbSetBoard === 'function') bbSetBoard(false); show('scr-menu'); alert(m.msg); }
+  if (m.t === 'leftRoom') { view = null; bbPrevSnap = null; $('connbanner').classList.remove('on'); $('ovlPause').classList.remove('on'); if (typeof bbSetBoard === 'function') bbSetBoard(false); show('scr-menu'); }
+  if (m.t === 'booted') { view = null; bbPrevSnap = null; $('connbanner').classList.remove('on'); $('ovlPause').classList.remove('on'); if (typeof bbSetBoard === 'function') bbSetBoard(false); show('scr-menu'); alert(m.msg); }
   if (m.t === 'notice') { alert(m.msg); }
   if (m.t === 'plays') {
     if (pendingBatch && pendingBatch.ids.includes(m.cardId)) {
@@ -791,6 +794,7 @@ $('btnFillBots').onclick = () => send({ t: 'lobby', a: 'addBots' });
 $('btnStartGame').onclick = () => send({ t: 'lobby', a: 'start' });
 $('btnLeaveLobby').onclick = () => send({ t: 'leaveRoom' });
 function renderLobby() {
+  bbPrevSnap = null; // back in a lobby: the next game's first view only re-arms the sound diff
   show('scr-lobby');
   $('lobbyCode').textContent = view.code || '····';
   const isHost = view.you === view.hostSeat;
@@ -1116,7 +1120,7 @@ function renderGame() {
       if (!prev.includes(k)) {
         const el = $('seat' + k);
         if (el) { el.classList.remove('knocked'); void el.offsetWidth; el.classList.add('knocked'); }
-        knockSound();
+        bbPlaySound('knock');
         if (navigator.vibrate) navigator.vibrate(60);
       }
     });
@@ -1131,6 +1135,7 @@ function renderGame() {
     prevPhase = g.phase;
   } else if (g.phase === 'roundEnd') renderRoundEnd(g);
   else if (g.phase === 'gameEnd') renderGameEnd(g);
+  bbSoundDiff(g); // table sounds: diff this view against the last rendered one
 }
 /* ================= FULL-SCREEN BOARD VIEWER =================
    A toggle, exactly like SCORES: the BOARD button in the top bar opens
@@ -1838,9 +1843,15 @@ $('btnCloseArrange').onclick = () => $('ovlArrange').classList.remove('on');
 $('btnGameMenu').onclick = () => {
   $('btnMenuRulebook').style.display = view.mode === 'tutorial' ? 'block' : 'none';
   $('btnMenuSave').style.display = view.mode === 'single' ? 'block' : 'none'; // SAVE & LEAVE is single-player only
+  bbSyncSoundBtn();
   $('ovlMenu').classList.add('on');
 };
 $('btnResume').onclick = () => $('ovlMenu').classList.remove('on');
+$('btnMenuSounds').onclick = () => {
+  const on = !bbSoundsEnabled();
+  bbSetSounds(on);
+  if (on) bbPlaySound('play'); // a little snap so you can hear it's back on
+};
 $('btnMenuSave').onclick = () => { $('ovlMenu').classList.remove('on'); send({ t: 'saveLeave' }); };
 $('btnMenuRulebook').onclick = () => { $('ovlMenu').classList.remove('on'); openRules(); };
 $('btnMenuQuit').onclick = () => { $('ovlMenu').classList.remove('on'); $('ovlQuit').classList.add('on'); };
@@ -2025,20 +2036,176 @@ function onChat(m) {
   }
 }
 
-/* ================= SOUND ================= */
-let audioCtx = null;
-function knockSound() {
-  try {
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    const t = audioCtx.currentTime;
-    [0, 0.14].forEach(off => {
-      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-      o.type = 'sine'; o.frequency.setValueAtTime(160, t + off); o.frequency.exponentialRampToValueAtTime(60, t + off + 0.09);
-      g.gain.setValueAtTime(0.5, t + off); g.gain.exponentialRampToValueAtTime(0.001, t + off + 0.1);
-      o.connect(g); g.connect(audioCtx.destination); o.start(t + off); o.stop(t + off + 0.11);
-    });
-  } catch (e) { /* silent mode / unsupported: haptics still fire */ }
+/* ================= SOUND =================
+   SOUND-BEGIN — table sounds, all synthesized with WebAudio (no audio
+   files, so the installed PWA keeps working fully offline). Five
+   recipes, each a different physical gesture at a card table:
+     knock   — a wooden double-knock: two low "tok" thumps (a pitched
+               sine body dropping 205→92Hz + a band-passed knuckle
+               click), the second a touch softer.
+     play    — one card snapping onto a pile: a bright high-passed
+               noise flick (~50ms) over a faint triangle chirp.
+     draw    — a card sliding off the deck: a soft band-passed noise
+               swish sweeping 480→1750Hz (~190ms), no tone body.
+     laydown — a whole contract going down: five tiny riffle ticks
+               accelerating the fan, settling into a deep soft thud
+               (~330ms all in) — audibly weightier than one card.
+     discard — one card slapped/tossed on the pile: a low-passed noise
+               slap (~880Hz, ~95ms) over a muted 148→68Hz thud —
+               lower and softer than the pile-play snap.
+   bbPlaySound(name) is the ONLY way a sound fires. It is the single
+   gate: the SOUNDS toggle (localStorage 'bertha_sounds', default ON),
+   document visibility, and the game screen being up are all checked
+   there, and every failure mode is silent. Triggers: the knock sound
+   rides the same new-knocker signal as the seat dip in renderGame;
+   draw / laydown / play / discard come from bbSoundDiff, a prev-view
+   diff run at the end of renderGame. The diff snapshots EVERY render
+   (even when it fires nothing), and the snapshot is wiped on
+   (re)connect, on leaving a room, and in the lobby — so a reconnect or
+   a pause/resume can never replay a backlog of old events.
+   Extracted by scripts/test-sounds.js */
+let bbCtx = null, bbMaster = null, bbNoiseBuf = null, bbPrevSnap = null;
+
+function bbSoundsEnabled() {
+  try { return localStorage.getItem('bertha_sounds') !== '0'; } catch (e) { return true; }
 }
+function bbSetSounds(on) {
+  try { localStorage.setItem('bertha_sounds', on ? '1' : '0'); } catch (e) { /* private mode: session-only */ }
+  bbSyncSoundBtn();
+}
+function bbSyncSoundBtn() {
+  const b = document.getElementById('btnMenuSounds');
+  if (b) b.textContent = bbSoundsEnabled() ? '🔊 SOUNDS: ON' : '🔇 SOUNDS: OFF';
+}
+function bbAudio() {
+  try {
+    if (!bbCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      bbCtx = new AC();
+      bbMaster = bbCtx.createGain();
+      bbMaster.gain.value = 0.9;
+      bbMaster.connect(bbCtx.destination);
+      const rate = bbCtx.sampleRate || 44100;
+      bbNoiseBuf = bbCtx.createBuffer(1, rate, rate);
+      const d = bbNoiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (bbCtx.state === 'suspended' && bbCtx.resume) bbCtx.resume();
+    return bbCtx;
+  } catch (e) { return null; }
+}
+function bbPrimeAudio() { bbAudio(); }
+if (typeof window !== 'undefined' && window.addEventListener) {
+  // iOS only unlocks audio inside a user gesture: prime/resume the
+  // context on every tap so the first real event can actually sound.
+  window.addEventListener('pointerdown', bbPrimeAudio, true);
+}
+function bbNoiseHit(t0, o) {
+  const src = bbCtx.createBufferSource();
+  src.buffer = bbNoiseBuf; src.loop = true;
+  const flt = bbCtx.createBiquadFilter();
+  flt.type = o.type; flt.Q.value = o.q || 1;
+  flt.frequency.setValueAtTime(o.f0, t0);
+  if (o.f1) flt.frequency.exponentialRampToValueAtTime(Math.max(40, o.f1), t0 + o.dur);
+  const gn = bbCtx.createGain();
+  gn.gain.setValueAtTime(0.0001, t0);
+  gn.gain.exponentialRampToValueAtTime(o.peak, t0 + (o.atk || 0.004));
+  gn.gain.exponentialRampToValueAtTime(0.0001, t0 + o.dur);
+  src.connect(flt); flt.connect(gn); gn.connect(bbMaster);
+  src.start(t0); src.stop(t0 + o.dur + 0.05);
+}
+function bbToneHit(t0, o) {
+  const osc = bbCtx.createOscillator();
+  osc.type = o.type || 'sine';
+  osc.frequency.setValueAtTime(o.f0, t0);
+  if (o.f1) osc.frequency.exponentialRampToValueAtTime(Math.max(30, o.f1), t0 + o.dur);
+  const gn = bbCtx.createGain();
+  gn.gain.setValueAtTime(0.0001, t0);
+  gn.gain.exponentialRampToValueAtTime(o.peak, t0 + (o.atk || 0.005));
+  gn.gain.exponentialRampToValueAtTime(0.0001, t0 + o.dur);
+  osc.connect(gn); gn.connect(bbMaster);
+  osc.start(t0); osc.stop(t0 + o.dur + 0.05);
+}
+const BB_RECIPES = {
+  knock(t) {
+    [0, 0.16].forEach((off, i) => {
+      bbToneHit(t + off, { f0: 205, f1: 92, peak: i ? 0.42 : 0.5, dur: 0.085 });
+      bbNoiseHit(t + off, { type: 'bandpass', f0: 1500, q: 1.1, peak: 0.16, dur: 0.03 });
+    });
+  },
+  play(t) {
+    bbNoiseHit(t, { type: 'highpass', f0: 1700, peak: 0.5, dur: 0.05 });
+    bbToneHit(t, { type: 'triangle', f0: 820, f1: 240, peak: 0.1, dur: 0.05 });
+  },
+  draw(t) {
+    bbNoiseHit(t, { type: 'bandpass', f0: 480, f1: 1750, q: 0.9, peak: 0.2, dur: 0.19, atk: 0.03 });
+  },
+  laydown(t) {
+    for (let k = 0; k < 5; k++) {
+      bbNoiseHit(t + k * 0.04, { type: 'bandpass', f0: 2300 + k * 120, q: 1.4, peak: 0.1 + k * 0.022, dur: 0.028 });
+    }
+    bbToneHit(t + 0.2, { f0: 128, f1: 56, peak: 0.5, dur: 0.13 });
+    bbNoiseHit(t + 0.2, { type: 'lowpass', f0: 500, peak: 0.12, dur: 0.1 });
+  },
+  discard(t) {
+    bbNoiseHit(t, { type: 'lowpass', f0: 880, peak: 0.42, dur: 0.095, atk: 0.003 });
+    bbToneHit(t, { f0: 148, f1: 68, peak: 0.26, dur: 0.1 });
+  },
+};
+function bbPlaySound(name) {
+  try {
+    if (!bbSoundsEnabled()) return; // the SOUNDS toggle gates everything, here and only here
+    if (typeof document !== 'undefined') {
+      if (document.hidden) return;
+      const scr = document.getElementById && document.getElementById('scr-game');
+      if (scr && !scr.classList.contains('on')) return;
+    }
+    const ctx = bbAudio();
+    if (!ctx) return;
+    const recipe = BB_RECIPES[name];
+    if (recipe) recipe(ctx.currentTime + 0.01);
+  } catch (e) { /* audio is decoration: it must never break the game */ }
+}
+function bbSoundSnap(g) {
+  const seats = (g.seats || []).map(s => ({ count: s.count, down: !!s.down }));
+  let pileCards = 0, sig = '';
+  (g.piles || []).forEach(p => {
+    pileCards += (p.entries || []).length;
+    sig += p.owner + ':' + p.type + ':' + (p.entries || []).map(e => (e.joker ? 'J' + (e.as || '') : e.rank + e.suit) + (e.locked ? 'L' : '')).join(',') + '|';
+  });
+  return {
+    round: g.round, phase: g.phase, stage: g.stage, turn: g.turn,
+    discardTopId: g.discardTop ? g.discardTop.id : null,
+    seats, pileCards, pileSig: sig,
+  };
+}
+function bbSoundDiff(g) {
+  if (!g) return;
+  const cur = bbSoundSnap(g);
+  const prev = bbPrevSnap;
+  bbPrevSnap = cur; // snapshot ALWAYS advances, even when nothing fires — no backlog, ever
+  if (!prev) return; // first sight of this table: arm silently (initial render, reconnect, new room)
+  if (typeof document !== 'undefined' && document.hidden) return; // backgrounded: events pass silently
+  if (prev.round !== cur.round) return; // a round boundary deals/resets everything — none of that is an "event"
+  // discard: a fresh discard opens the knock window on a new top card
+  if (g.phase === 'window' && g.discardTop && prev.discardTopId !== g.discardTop.id) bbPlaySound('discard');
+  // laydown: some seat's down flag flipped on this push
+  let laid = false;
+  for (let i = 0; i < cur.seats.length; i++) {
+    if (prev.seats[i] && !prev.seats[i].down && cur.seats[i].down) { laid = true; break; }
+  }
+  if (laid) bbPlaySound('laydown');
+  // pile play: the board gained cards — or a joker was replaced in place
+  // (same count, different signature) — without a laydown in the same push
+  if (!laid && cur.pileCards > 0 && (cur.pileCards > prev.pileCards || (cur.pileCards === prev.pileCards && cur.pileSig !== prev.pileSig))) bbPlaySound('play');
+  // draw: the acting seat just arrived at the act stage holding more
+  // cards than the last view showed (deck draw +1, free take +1,
+  // knock-win take +2, flip take +1 — all are "took a card, turn starts")
+  const wasActing = prev.phase === 'turn' && prev.stage === 'act' && prev.turn === g.turn;
+  if (g.phase === 'turn' && g.stage === 'act' && !wasActing && prev.seats[g.turn] && cur.seats[g.turn] && cur.seats[g.turn].count > prev.seats[g.turn].count) bbPlaySound('draw');
+}
+/* SOUND-END */
 
 /* ================= INSTALL & SW ================= */
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; showInstallHint(); });

@@ -79,7 +79,11 @@ const FIXTURE = `
       screenScroll: scr.scrollHeight, handTwoRow: hand.classList.contains('tworow'),
       selcountExists: !!document.querySelector('#selcount'),
       boardH: bw.getBoundingClientRect().height, boardTop: bw.getBoundingClientRect().top,
-      actionsText: document.querySelector('#actions').textContent,
+      // the sort buttons live in their own always-on bar (#sortbar)
+      // since the v18-sortfix build — the actions row carries only the
+      // phase/turn controls, so read both for the "all controls
+      // rendered" check below
+      actionsText: document.querySelector('#actions').textContent + ' ' + document.querySelector('#sortbar').textContent,
     };
   };
 `;
@@ -117,7 +121,7 @@ const FIXTURE = `
   console.log('  A) hand bottom=' + m.hand.bottom.toFixed(1) + ' (viewport 844), cards=' +
     m.cards.map(c => c.bottom.toFixed(0)).join('/') + ', board client/scroll=' + m.boardClient + '/' + m.boardScroll +
     ', actions="' + m.actionsText.replace(/\s+/g, ' ').trim() + '", selcount exists=' + m.selcountExists);
-  check('A: DOWN-player action rows all rendered (PLAY ON A PILE + DISCARD + Sorts) and NO selection-count row',
+  check('A: DOWN-player controls all rendered (PLAY ON A PILE + DISCARD in #actions, Sorts in #sortbar) and NO selection-count row',
     m.actionsText.includes('PLAY ON A PILE') && m.actionsText.includes('DISCARD') && m.actionsText.includes('Sort: Rank') && m.actionsText.includes('Sort: Suit') && !m.selcountExists);
   check('A: hand element fully inside the viewport', m.hand.bottom <= 844 && m.hand.top >= 0, 'bottom=' + m.hand.bottom.toFixed(1));
   check('A: both hand cards fully visible', m.cards.length === 2 && m.cards.every(c => c.bottom <= 844 && c.top >= 0),

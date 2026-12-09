@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v17-picker -->
+<!-- bertha-client: select-laydown-v18-sortfix -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -214,7 +214,7 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 #readyBtn{position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:20; font-size:22px; padding:18px 34px; border-radius:999px; background:linear-gradient(180deg,var(--gold),var(--gold2)); color:var(--ink); border:2px solid #7a5200; box-shadow:0 6px 0 #7a5200, 0 12px 26px rgba(0,0,0,.5); display:none;}
 #readyBtn.on{display:block; animation:pulse 1.6s infinite;}
 @keyframes pulse{0%,100%{transform:translate(-50%,-50%) scale(1)}50%{transform:translate(-50%,-50%) scale(1.05)}}
-#handwrap{margin-top:6px; padding-bottom:calc(4px + env(safe-area-inset-bottom));}
+#handwrap{margin-top:0; padding-bottom:calc(4px + env(safe-area-inset-bottom));}
 #hand{display:flex; gap:0; padding:16px 4px 8px; overflow-x:auto; min-height:104px; align-items:flex-end;}
 #hand .card{margin-left:-24px; cursor:pointer;}
 #hand .card:first-child{margin-left:0;}
@@ -230,6 +230,18 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
    height plus the row padding — whether or not the button is showing,
    so a knock window opening or closing shifts NOTHING on screen */
 #actions{display:flex; flex-wrap:wrap; gap:8px; justify-content:center; align-items:center; padding:6px 0 2px; min-height:66px;}
+/* The hand's sort bar: a permanent strip directly above the hand
+   holding the Sort: Rank / Sort: Suit buttons as STATIC markup (never
+   rebuilt by renderActions). The buttons are therefore available at
+   ALL times while the game screen is up — arranging your hand while
+   others play is normal play, exactly like drag-rearranging, and the
+   server accepts the sort act at any time. Because the strip is
+   always present with a fixed height, the hand never moves when the
+   turn changes. (The sort buttons used to be appended by
+   renderActions only in its arrange / own-turn branches, so they
+   vanished the moment your turn ended.) */
+#sortbar{display:flex; gap:8px; justify-content:center; align-items:center; flex:none;}
+#sortbar .btn{padding:5px 12px;}
 #takebackbar{display:none; align-items:center; justify-content:center; gap:8px; flex:none; background:#7a1620; color:#fff; border-radius:10px; padding:4px 8px; margin-top:4px; font-weight:700; font-size:12.5px;}
 #takebackbar.on{display:flex;}
 #takebackbar span{white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;}
@@ -403,6 +415,7 @@ a{color:var(--gold);}
   <div id="actions"><button id="knockBtn">KNOCK</button></div>
   <div id="takebackbar"><span>🤖 A bot is playing for you.</span><button class="btn gold" id="btnTakeback" type="button">TAKE BACK CONTROL</button></div>
   <div id="gametoast"></div>
+  <div id="sortbar"><button class="btn small" id="btnSortRank" type="button">Sort: Rank</button><button class="btn small" id="btnSortSuit" type="button">Sort: Suit</button></div>
   <div id="handwrap"><div id="hand"></div></div>
 </div>
 <div id="connbanner">⚠ Connection lost — reconnecting…</div>
@@ -1184,9 +1197,12 @@ function renderActions(g, me) {
   const kb = $('knockBtn');
   A.innerHTML = '';
   $('readyBtn').classList.toggle('on', g.phase === 'arrange' && !me.ready);
+  // The Sort: Rank / Sort: Suit buttons are NOT built here: they are
+  // static markup in #sortbar (above the hand), present in every game
+  // state — see the #sortbar CSS note. This row carries only the
+  // phase/turn controls, so its content (and the fixed min-height)
+  // keeps the hand perfectly still as states change.
   if (g.phase === 'arrange') {
-    A.appendChild(btn('Sort: Rank', () => sortHand('rank')));
-    A.appendChild(btn('Sort: Suit', () => sortHand('suit')));
     if (me.ready) A.appendChild(btn('✔ Ready — waiting…', () => {}, 'gold'));
   }
   if (g.phase === 'turn' && g.turn === view.you) {
@@ -1224,8 +1240,6 @@ function renderActions(g, me) {
         dis.disabled = true; // a fast second tap must not re-enter before the next state push
       }, 'danger');
       A.appendChild(dis);
-      A.appendChild(btn('Sort: Rank', () => sortHand('rank')));
-      A.appendChild(btn('Sort: Suit', () => sortHand('suit')));
     }
   }
   if (view.mode === 'tutorial') {
@@ -1260,20 +1274,30 @@ function bbSuitOrderFor(hand) {
   return order;
 }
 /* SUITSEQ-END */
+/* SORTKEY-BEGIN — display rank key for the hand sort buttons (Sort:
+   Rank / Sort: Suit): the Ace keys HIGH (14, after the King). In this
+   game the Ace is the 20-point card, so for ARRANGEMENT it belongs at
+   the top of the rank order, not down with the 1s. DISPLAY ONLY — run
+   legality (A-low A-2-3-4 and A-high J-Q-K-A) lives in the game logic
+   and is untouched. Extracted by scripts/test-sortgate.js */
+function bbSortRankKey(c) { return c.rank === 1 ? 14 : c.rank; }
+/* SORTKEY-END */
 function sortHand(by) {
   const hand = view.game.myHand.slice();
   const suitOrder = { s: 0, h: 1, d: 2, c: 3, j: 4 };
   const altSuitOrder = by === 'suit' ? bbSuitOrderFor(hand) : null;
   hand.sort((a, b) => {
     if (a.joker || b.joker) return a.joker ? 1 : -1;
-    if (by === 'rank') return a.rank - b.rank || suitOrder[a.suit] - suitOrder[b.suit];
-    return altSuitOrder[a.suit] - altSuitOrder[b.suit] || a.rank - b.rank;
+    if (by === 'rank') return bbSortRankKey(a) - bbSortRankKey(b) || suitOrder[a.suit] - suitOrder[b.suit];
+    return altSuitOrder[a.suit] - altSuitOrder[b.suit] || bbSortRankKey(a) - bbSortRankKey(b);
   });
   view.game.myHand = hand;
   send({ t: 'act', a: 'sort', order: hand.map(c => c.id) });
   renderGame();
 }
 $('readyBtn').onclick = () => send({ t: 'ready' });
+$('btnSortRank').onclick = () => sortHand('rank');
+$('btnSortSuit').onclick = () => sortHand('suit');
 $('knockBtn').onclick = () => {
   const g = view.game;
   if (g.phase === 'flip') send({ t: 'knock' });

@@ -178,8 +178,8 @@ check('no-play texts kept (single + batch)',
 check('batch chosen-row state is the .sel row class (not a gold button)',
   fnBody(html, 'function renderBatchPlays', 'renderBatchPlays').includes("row.classList.add('sel')") &&
   /\.playrow\.sel\{[^}]*outline:3px solid var\(--gold\)/.test(html));
-check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v17-picker'));
-check('service-worker cache bumped to bertha-shell-v18', sw.includes("const CACHE = 'bertha-shell-v18';"));
+check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v18-sortfix'));
+check('service-worker cache bumped to bertha-shell-v19', sw.includes("const CACHE = 'bertha-shell-v19';"));
 
 /* ================= Part 2: Chromium DOM + geometry ================= */
 const PUB = path.join(root, 'public');

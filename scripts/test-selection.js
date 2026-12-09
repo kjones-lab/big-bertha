@@ -124,8 +124,8 @@ check('renderActions no longer drives a selection-count row', !html.includes('se
 check('the per-card selection visuals stay: cyan outline + ✓ badge classes intact',
   html.includes('.card.sel{') && html.includes('.selbadge{'));
 check('old uninformative discard alert is gone', !html.includes('Select exactly one card to discard.'));
-check('client marker bumped', html.includes('bertha-client: select-laydown-v17-picker'));
-check('service-worker cache bumped to bertha-shell-v18', sw.includes("const CACHE = 'bertha-shell-v18';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v18-sortfix'));
+check('service-worker cache bumped to bertha-shell-v19', sw.includes("const CACHE = 'bertha-shell-v19';"));
 
 /* ---- self-heal + gesture hardening (source assertions) ---- */
 const pruneCount = html.split('selected.forEach(id => { if (!ids.has(id)) selected.delete(id); });').length - 1;
@@ -203,20 +203,26 @@ check('suit sequence: D/S = D,S and C/D = C,D', seqEq(['s', 'd'], ['d', 's']) &&
 check('suit sequence: single suit passes through', seqEq(['d'], ['d']) && seqEq([], []));
 
 /* Full-hand replay of the sortHand 'suit' comparator: jokers last, then
-   the alternating suit order, ranks ascending inside each suit. */
+   the alternating suit order, ranks ascending (ACE HIGH, via the real
+   bbSortRankKey extracted from the page) inside each suit. */
+const kb = html.indexOf('/* SORTKEY-BEGIN');
+const ke = html.indexOf('/* SORTKEY-END */');
+if (kb < 0 || ke < 0) { console.error('FAIL: SORTKEY markers not found in index.html'); process.exit(1); }
+const { bbSortRankKey } = new Function(
+  html.slice(kb, ke) + '\nreturn { bbSortRankKey };')();
 function suitSort(hand) {
   const order = bbSuitOrderFor(hand);
   return hand.slice().sort((a, b) => {
     if (a.joker || b.joker) return a.joker ? 1 : -1;
-    return order[a.suit] - order[b.suit] || a.rank - b.rank;
+    return order[a.suit] - order[b.suit] || bbSortRankKey(a) - bbSortRankKey(b);
   });
 }
 const C = (rank, suit) => ({ rank, suit, joker: false });
 const JK = () => ({ rank: 0, suit: 'j', joker: true });
 const sortedSuits = h => suitSort(h).map(c => c.joker ? 'J' : c.suit + c.rank).join(' ');
 const handAll = [C(9, 's'), C(3, 'd'), JK(), C(12, 'h'), C(2, 'c'), C(5, 'h'), C(7, 's'), C(4, 'd'), C(11, 'c'), C(1, 'd')];
-check('full hand sorts H,C,D,S with ranks ascending and joker last',
-  sortedSuits(handAll) === 'h5 h12 c2 c11 d1 d3 d4 s7 s9 J', sortedSuits(handAll));
+check('full hand sorts H,C,D,S with ranks ascending (Ace HIGH: d1 after d4) and joker last',
+  sortedSuits(handAll) === 'h5 h12 c2 c11 d3 d4 d1 s7 s9 J', sortedSuits(handAll));
 const handHDS = [C(8, 'd'), C(2, 's'), C(6, 'h'), C(4, 'd'), C(10, 's'), JK()];
 check('H/D/S hand sorts H,S,D (no red-red adjacency)',
   sortedSuits(handHDS) === 'h6 s2 s10 d4 d8 J', sortedSuits(handHDS));
@@ -225,10 +231,12 @@ check('C/S-only hand sorts C then S, ranks ascending',
   sortedSuits(handCS) === 'c3 c5 s9 s13', sortedSuits(handCS));
 
 /* Source assertions: sortHand routes 'suit' through the alternation and
-   leaves the 'rank' comparator (fixed table tiebreak) untouched. */
+   keys BOTH comparators by bbSortRankKey (Ace HIGH); the 'rank'
+   comparator's fixed-table suit tiebreak is unchanged. */
 const shRegion = html.slice(html.indexOf('function sortHand'), html.indexOf('function sortHand') + 700);
 check("sortHand uses bbSuitOrderFor for Sort: Suit", shRegion.includes("by === 'suit' ? bbSuitOrderFor(hand)"));
-check("sortHand keeps the fixed table for Sort: Rank", shRegion.includes("if (by === 'rank') return a.rank - b.rank || suitOrder[a.suit] - suitOrder[b.suit];"));
+check("sortHand keys Aces HIGH for Sort: Rank (fixed-table suit tiebreak kept)", shRegion.includes("if (by === 'rank') return bbSortRankKey(a) - bbSortRankKey(b) || suitOrder[a.suit] - suitOrder[b.suit];"));
+check("sortHand keys Aces HIGH within suits for Sort: Suit", shRegion.includes("return altSuitOrder[a.suit] - altSuitOrder[b.suit] || bbSortRankKey(a) - bbSortRankKey(b);"));
 
 /* ---- compact board (source assertions; geometry is verified live) ---- */
 check('board cards are compact (40x56 vs 54x76 hand cards)',

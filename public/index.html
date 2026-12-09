@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v15-testflight -->
+<!-- bertha-client: select-laydown-v16-saveflow -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -196,13 +196,22 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
    overflow-y:auto scroll is the safety valve that keeps both rows
    reachable — the hand is never clipped by the column itself. */
 #hand .card.dragging{opacity:.85; z-index:50; position:relative; box-shadow:0 10px 22px rgba(0,0,0,.6);}
-#actions{display:flex; flex-wrap:wrap; gap:8px; justify-content:center; padding:6px 0 2px;}
+/* the actions row has a FIXED min-height — the KNOCK/MINE! button's
+   height plus the row padding — whether or not the button is showing,
+   so a knock window opening or closing shifts NOTHING on screen */
+#actions{display:flex; flex-wrap:wrap; gap:8px; justify-content:center; align-items:center; padding:6px 0 2px; min-height:66px;}
 #takebackbar{display:none; align-items:center; justify-content:center; gap:8px; flex:none; background:#7a1620; color:#fff; border-radius:10px; padding:4px 8px; margin-top:4px; font-weight:700; font-size:12.5px;}
 #takebackbar.on{display:flex;}
 #takebackbar span{white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;}
 #takebackbar .btn{padding:8px 14px; font-size:13.5px; white-space:nowrap;}
 #status{text-align:center; font-size:14px; min-height:42px; font-weight:600; padding:2px; margin-bottom:6px; flex:none;}
-#knockBtn{position:fixed; right:calc(16px + env(safe-area-inset-right)); bottom:calc(118px + env(safe-area-inset-bottom)); width:104px; height:104px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #ff6b6b, var(--red) 60%, #8f0a20); color:#fff; font-size:21px; font-weight:900; letter-spacing:1px; border:4px solid #ffb3ba; box-shadow:0 8px 22px rgba(0,0,0,.55); z-index:60; display:none;}
+/* the KNOCK / MINE! button lives IN FLOW as the last item of the
+   actions row — a big wide red button in the row itself, never an
+   overlay: it used to float fixed over the bottom-right of the hand
+   and cover the last card(s), which could then neither be seen nor
+   tapped. In flow it can cover nothing, and the actions row's fixed
+   min-height (above) means it appearing/disappearing moves nothing. */
+#knockBtn{flex:1 1 100%; height:58px; border-radius:16px; background:radial-gradient(circle at 35% 30%, #ff6b6b, var(--red) 60%, #8f0a20); color:#fff; font-size:23px; font-weight:900; letter-spacing:2px; border:4px solid #ffb3ba; box-shadow:0 6px 16px rgba(0,0,0,.5); display:none;}
 #knockBtn.on{display:block; animation:kpulse 1s infinite;}
 @keyframes kpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
 #windowbar{height:8px; background:rgba(0,0,0,.4); border-radius:99px; overflow:hidden; display:none; margin:4px 0;}
@@ -274,6 +283,12 @@ a{color:var(--gold);}
       <span class="chip" id="profileChip">👤 <span id="chipName">…</span> <span class="rankpill lg" id="chipRank">RANK 0</span></span>
     </div>
     <div class="error" id="menuError"></div>
+    <div class="panel" id="savedCard" style="display:none;">
+      <div style="font-weight:800; font-size:17px;">💾 Saved game</div>
+      <div class="muted" id="savedInfo" style="margin:4px 0 2px;"></div>
+      <button class="btn gold big" id="btnResumeSaved">▶ RESUME GAME</button>
+      <button class="btn danger big" id="btnAbandonSaved">ABANDON (−2 RANK)</button>
+    </div>
     <button class="btn gold big" id="btnNewGame">NEW GAME</button>
     <div id="newGameOpts" style="display:none;">
       <button class="btn big" id="btnSingle">🃏 Single Player (vs bots)</button>
@@ -355,13 +370,12 @@ a{color:var(--gold);}
     <div class="stackcol"><div class="lab">DISCARD</div><div id="discardslot"></div></div>
     <div id="lastdisc"><div class="lab" id="lastdisclab">LAST DISCARDED</div><div class="val" id="lastdiscval">—</div><div id="lastdiscby"></div></div>
   </div>
-  <div id="actions"></div>
+  <div id="actions"><button id="knockBtn">KNOCK</button></div>
   <div id="takebackbar"><span>🤖 A bot is playing for you.</span><button class="btn gold" id="btnTakeback" type="button">TAKE BACK CONTROL</button></div>
   <div id="gametoast"></div>
   <div id="handwrap"><div id="hand"></div></div>
 </div>
 <div id="connbanner">⚠ Connection lost — reconnecting…</div>
-<button id="knockBtn">KNOCK</button>
 <button id="chatfabLobby">💬</button>
 <div id="chatpanel">
   <div style="display:flex; justify-content:space-between; align-items:center;"><b>Table talk</b><button class="btn small" id="btnCloseChat">✕</button></div>
@@ -428,8 +442,17 @@ a{color:var(--gold);}
   <div class="modal">
     <h2>Menu</h2>
     <button class="btn big" id="btnResume">Resume game</button>
+    <button class="btn big" id="btnMenuSave" style="display:none;">💾 SAVE &amp; LEAVE</button>
     <button class="btn big" id="btnMenuRulebook" style="display:none;">📖 Rule Book</button>
     <button class="btn danger big" id="btnMenuQuit">Quit game</button>
+  </div>
+</div>
+<div class="overlay" id="ovlAbandon">
+  <div class="modal">
+    <h2>Abandon the saved game?</h2>
+    <p><b>Abandoning costs −2 rank</b>, and the saved game is deleted for good. Same penalty as quitting a game in progress.</p>
+    <button class="btn gold big" id="btnAbandonStay">KEEP MY SAVE</button>
+    <button class="btn danger big" id="btnAbandonGo">ABANDON ANYWAY (−2 RANK)</button>
   </div>
 </div>
 <div class="overlay" id="ovlScores">
@@ -587,6 +610,7 @@ function handle(m) {
     $('chipName').textContent = acct.screenName;
     $('chipRank').textContent = 'RANK ' + acct.rank;
     refreshAdminBtn();
+    renderSavedCard(m.saved);
     if (m.claimed) { err('recError', ''); alert('Account claimed! Your records and rank are now on this device.'); }
     if (m.bootNotice) alert('Removed for inactivity — a bot has taken your seat for this game.');
     if (bbGameIsGone(m, view)) gameGoneNotice();
@@ -624,6 +648,24 @@ $('btnCreateRoom').onclick = () => send({ t: 'createRoom', public: false });
 $('btnQuick').onclick = () => send({ t: 'quickGame' });
 $('btnJoin').onclick = () => { const code = $('joinCode').value.trim().toUpperCase(); if (code.length === 4) send({ t: 'joinRoom', code }); };
 $('btnTutorial').onclick = () => send({ t: 'startTutorial' });
+/* ---------------- saved game (single player SAVE & LEAVE) ----------------
+   The server reports a banked game on every 'authed' (m.saved): the
+   menu shows this card with RESUME / ABANDON. While a save exists the
+   server refuses every other game start with a notice, so the card is
+   the only way back to playing anything. */
+function renderSavedCard(saved) {
+  const card = $('savedCard');
+  if (!card) return;
+  if (!saved) { card.style.display = 'none'; return; }
+  $('savedInfo').textContent = 'Round ' + saved.round + ' of 7 · ' +
+    saved.seats.map(s => s.name + ' ' + s.total).join(' · ') +
+    ' — pick up right where you left off. Until you resume or abandon it, no new game can start.';
+  card.style.display = 'block';
+}
+$('btnResumeSaved').onclick = () => send({ t: 'resumeSaved' });
+$('btnAbandonSaved').onclick = () => $('ovlAbandon').classList.add('on');
+$('btnAbandonStay').onclick = () => $('ovlAbandon').classList.remove('on');
+$('btnAbandonGo').onclick = () => { $('ovlAbandon').classList.remove('on'); send({ t: 'abandonSaved' }); };
 $('btnRulesMenu').onclick = () => openRules();
 $('btnRecords').onclick = () => { send({ t: 'records' }); show('scr-records'); };
 /* ---------------- admin (server-gated; button is only a shortcut) ---------------- */
@@ -1083,11 +1125,11 @@ function attachCardGestures(el, card) {
 function statusMsg(g, me) {
   const name = i => g.seats[i] ? g.seats[i].name : '';
   if (g.phase === 'arrange') return me.ready ? 'Waiting for everyone to be ready…' : 'Arrange your hand — no clock. Tap READY when you are set.';
-  if (g.phase === 'flip') return '⚡ Flip card! First KNOCK takes it and starts.';
+  if (g.phase === 'flip') return 'Flip card: ' + cardText(g.flipCard) + ' — KNOCK to go first.';
   if (g.phase === 'window' && g.window) {
     if (g.window.discarder === view.you) return 'You discarded the ' + cardText(g.window.card) + '. The table is deciding…';
-    if (g.window.nextSeat === view.you) return 'The ' + cardText(g.window.card) + ' is yours FREE with MINE! — or let it pass.';
-    return name(g.window.discarder) + ' discarded the ' + cardText(g.window.card) + '. KNOCK to steal it (+1 penalty card).';
+    if (g.window.nextSeat === view.you) return name(g.window.discarder) + ' discarded the ' + cardText(g.window.card) + ' — MINE! takes it free.';
+    return name(g.window.discarder) + ' discarded the ' + cardText(g.window.card) + '.';
   }
   if (g.phase === 'turn') {
     if (g.turn !== view.you) return name(g.turn) + (g.seats[g.turn].isBot || !g.seats[g.turn].connected ? ' is thinking…' : ' is playing…');
@@ -1106,7 +1148,11 @@ function statusMsg(g, me) {
 function btn(label, fn, cls) { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.innerHTML = label; b.onclick = fn; return b; }
 function renderActions(g, me) {
   $('status').textContent = statusMsg(g, me);
-  const A = $('actions'); A.innerHTML = '';
+  const A = $('actions');
+  // the KNOCK/MINE! button lives in this row (renderGame toggles it
+  // after renderActions runs) — preserve the element across the rebuild
+  const kb = $('knockBtn');
+  A.innerHTML = '';
   $('readyBtn').classList.toggle('on', g.phase === 'arrange' && !me.ready);
   if (g.phase === 'arrange') {
     A.appendChild(btn('Sort: Rank', () => sortHand('rank')));
@@ -1156,6 +1202,7 @@ function renderActions(g, me) {
     A.appendChild(btn('📖 RULE BOOK', openRules));
     A.appendChild(btn('↩ UNDO (tutorial only)', () => send({ t: 'undo' })));
   }
+  A.appendChild(kb); // the knock button rides at the end of the row
 }
 /* SUITSEQ-BEGIN — alternating-color suit order for Sort: Suit, extracted by scripts/test-selection.js */
 function bbSuitSequence(present) {
@@ -1489,8 +1536,13 @@ function onLayDownTap() {
 $('btnCloseArrange').onclick = () => $('ovlArrange').classList.remove('on');
 
 /* ================= OVERLAYS ================= */
-$('btnGameMenu').onclick = () => { $('btnMenuRulebook').style.display = view.mode === 'tutorial' ? 'block' : 'none'; $('ovlMenu').classList.add('on'); };
+$('btnGameMenu').onclick = () => {
+  $('btnMenuRulebook').style.display = view.mode === 'tutorial' ? 'block' : 'none';
+  $('btnMenuSave').style.display = view.mode === 'single' ? 'block' : 'none'; // SAVE & LEAVE is single-player only
+  $('ovlMenu').classList.add('on');
+};
 $('btnResume').onclick = () => $('ovlMenu').classList.remove('on');
+$('btnMenuSave').onclick = () => { $('ovlMenu').classList.remove('on'); send({ t: 'saveLeave' }); };
 $('btnMenuRulebook').onclick = () => { $('ovlMenu').classList.remove('on'); openRules(); };
 $('btnMenuQuit').onclick = () => { $('ovlMenu').classList.remove('on'); $('ovlQuit').classList.add('on'); };
 $('btnStay').onclick = () => $('ovlQuit').classList.remove('on');

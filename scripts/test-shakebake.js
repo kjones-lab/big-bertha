@@ -303,7 +303,9 @@ check('flipKnock passes drawnFromPile:true', fnBody(serverSrc, 'function flipKno
 check('resolveMine passes drawnFromPile:true', fnBody(serverSrc, 'function resolveMine', 'resolveMine').includes('drawnFromPile: true'));
 check('beginTurn resets the flag from opts', fnBody(serverSrc, 'function beginTurn', 'beginTurn').includes('game.drawnFromPile = !!opts.drawnFromPile;'));
 check('doDiscard guards on the flag', fnBody(serverSrc, 'function doDiscard', 'doDiscard').includes('if (game.drawnFromPile && game.drawnId === cardId)'));
-check('chooseBotDiscard guards on the flag', fnBody(serverSrc, 'function chooseBotDiscard', 'chooseBotDiscard').includes('if (game.drawnFromPile && game.drawnId === card.id)'));
+check('chooseBotDiscard guards on the flag (via the shared botDiscardLegal helper)',
+  fnBody(serverSrc, 'function botDiscardLegal', 'botDiscardLegal').includes('if (game.drawnFromPile && game.drawnId === card.id)') &&
+  fnBody(serverSrc, 'function chooseBotDiscard', 'chooseBotDiscard').includes('botDiscardLegal(game, s, c)'));
 check('snapshot persists the flag', fnBody(serverSrc, 'function snapshotGame', 'snapshotGame').includes('drawnFromPile: game.drawnFromPile'));
 check('restore restores the flag', fnBody(serverSrc, 'function restoreSnapshot', 'restoreSnapshot').includes('drawnFromPile: !!d.drawnFromPile'));
 {
@@ -350,8 +352,8 @@ check('client renders the Taken-by line', html.includes("g.lastDiscardTaker ? 'T
   check('FIX B: status sits directly above the deck/discard row in flow', order[0] > 0 && order[1] > order[0]);
 }
 
-check('client marker bumped', html.includes('bertha-client: select-laydown-v15-testflight'));
-check('service-worker cache bumped to bertha-shell-v16', sw.includes("const CACHE = 'bertha-shell-v16';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v16-saveflow'));
+check('service-worker cache bumped to bertha-shell-v17', sw.includes("const CACHE = 'bertha-shell-v17';"));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL PASS');
 process.exit(failures ? 1 : 0);

@@ -124,8 +124,8 @@ check('renderActions no longer drives a selection-count row', !html.includes('se
 check('the per-card selection visuals stay: cyan outline + ✓ badge classes intact',
   html.includes('.card.sel{') && html.includes('.selbadge{'));
 check('old uninformative discard alert is gone', !html.includes('Select exactly one card to discard.'));
-check('client marker bumped', html.includes('bertha-client: select-laydown-v15-testflight'));
-check('service-worker cache bumped to bertha-shell-v16', sw.includes("const CACHE = 'bertha-shell-v16';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v16-saveflow'));
+check('service-worker cache bumped to bertha-shell-v17', sw.includes("const CACHE = 'bertha-shell-v17';"));
 
 /* ---- self-heal + gesture hardening (source assertions) ---- */
 const pruneCount = html.split('selected.forEach(id => { if (!ids.has(id)) selected.delete(id); });').length - 1;
@@ -149,8 +149,9 @@ const gSelected = new Set();
 const gSend = [];
 const gHand = [{ id: 1, rank: 9, suit: 'd' }, { id: 2, rank: 5, suit: 's' }, { id: 3, rank: 7, suit: 'c' }];
 const gView = { game: { myHand: gHand } };
-const { attachCardGestures } = new Function('selected', 'renderGame', 'maybeAskPlays', 'view', 'send',
-  html.slice(gb, ge) + '\nreturn { attachCardGestures };')(gSelected, () => {}, () => {}, gView, o => gSend.push(o));
+const gSelOrder = [];
+const { attachCardGestures } = new Function('selected', 'selOrder', 'renderGame', 'maybeAskPlays', 'view', 'send',
+  html.slice(gb, ge) + '\nreturn { attachCardGestures };')(gSelected, gSelOrder, () => {}, () => {}, gView, o => gSend.push(o));
 
 function tap(el, x0, x1) {
   el.dispatch('pointerdown', { clientX: x0, pointerId: 1 });
@@ -230,12 +231,12 @@ check("sortHand uses bbSuitOrderFor for Sort: Suit", shRegion.includes("by === '
 check("sortHand keeps the fixed table for Sort: Rank", shRegion.includes("if (by === 'rank') return a.rank - b.rank || suitOrder[a.suit] - suitOrder[b.suit];"));
 
 /* ---- compact board (source assertions; geometry is verified live) ---- */
-check('board cards are compact (33x46 vs 54x76 hand cards)',
-  html.includes('#boardwrap .card{width:33px; height:46px;'));
+check('board cards are compact (40x56 vs 54x76 hand cards)',
+  html.includes('#boardwrap .card{width:40px; height:56px;'));
 check('board lays owner groups out in two columns',
   html.includes('#board{display:grid; grid-template-columns:1fr 1fr;'));
-check('board piles fan tighter than hand cards (runs -22.5px, sets -23px)',
-  html.includes('.pile .card{margin-left:-22.5px;}') && html.includes('.pile.set .card{margin-left:-23px;}'));
+check('board piles fan tighter than hand cards (runs -29.5px, sets -30px)',
+  html.includes('.pile .card{margin-left:-29.5px;}') && html.includes('.pile.set .card{margin-left:-30px;}'));
 check('renderBoard tags piles with their type for the set fan',
   html.includes("pile.className = 'pile ' + p.type;"));
 check('hand/deck/discard card sizes untouched',

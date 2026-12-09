@@ -20,6 +20,7 @@ try {
   const parsed = JSON.parse(raw);
   if (parsed && parsed.accounts) store = parsed;
 } catch (e) { /* fresh store */ }
+if (!store.saves) store.saves = {}; // username -> serialized single-player game (SAVE & LEAVE)
 let saveTimer = null;
 function saveStore() {
   clearTimeout(saveTimer);
@@ -1172,20 +1173,80 @@ function cardsInAnyGroup(hand, contract) {
   }
   return inGroup;
 }
+/* May this card legally be discarded right now? Exactly what doDiscard
+   will accept: Shake-And-Bake — a card just picked up from the discard
+   pile may not be re-discarded this turn unless the hand also holds its
+   duplicate copy. A deck-drawn card is always discardable. */
+function botDiscardLegal(game, s, card) {
+  if (game.drawnFromPile && game.drawnId === card.id) {
+    const dup = s.hand.some(c => c.id !== card.id && !c.joker && !card.joker && c.rank === card.rank && c.suit === card.suit)
+      || (card.joker && s.hand.some(c => c.id !== card.id && c.joker));
+    return dup;
+  }
+  return true;
+}
+/* Is a joker usable by this bot right now? ANY of: it belongs to a
+   laydown the bot can make this turn; a legal pile play uses it (down
+   bots); or it is within one card of completing a contract group in
+   hand — cardsInAnyGroup marks a joker as group material when the
+   naturals plus jokers can fill a set or a run window with it. A usable
+   joker is never thrown away. */
+function botJokerUsable(game, seatIdx, joker) {
+  const s = game.seats[seatIdx];
+  const grouping = chooseBotGrouping(game, seatIdx);
+  if (grouping && grouping.some(g => g.cards.some(c => c.id === joker.id))) return true;
+  if (s.down) return allPlaysFor(game, seatIdx).some(p => p.cardId === joker.id);
+  return cardsInAnyGroup(s.hand, currentContract(game)).has(joker.id);
+}
+/* Is discarding `card` a DIRECT GIFT to opponent `oppIdx`? Judged purely
+   against that opponent's own visible piles, with pilePlaysFor as the
+   legality oracle: the card set-adds onto one of their sets (a rank
+   match), extends one of their runs at either end (same suit, adjacent
+   to the run), or replaces a movable joker inside one of their runs.
+   A not-down opponent has no piles, so nothing is a gift to them. */
+function botGiftTo(game, card, oppIdx) {
+  const opp = game.seats[oppIdx];
+  if (!opp || !opp.down || !opp.piles) return false;
+  return opp.piles.some(p => pilePlaysFor(card, pileView(p)).length > 0);
+}
 function chooseBotDiscard(game, seatIdx) {
   const s = game.seats[seatIdx];
   const leftSeat = game.seats[(seatIdx + 1) % 4];
   const leftInterest = interestOf(game, (seatIdx + 1) % 4);
+  const legal = s.hand.filter(c => botDiscardLegal(game, s, c));
+  const jokers = legal.filter(c => c.joker);
+  const nonJokers = legal.filter(c => !c.joker);
+  /* JOKER DISCARD RULE — a joker is the most flexible card in the game
+     and 50 points of insurance against being caught at round's end, so
+     bots essentially NEVER discard one. Normal play chooses among the
+     NON-JOKERS ONLY, with the scoring below, regardless of the joker's
+     point value or how dead it looks. A joker leaves a bot's hand as a
+     discard in exactly two situations:
+       Exception A (forced): there is no legal non-joker discard — the
+         joker is the only card in hand, or every non-joker is blocked
+         by the no-re-discard rule for this turn's pile pickup.
+       Exception B (desperation): ALL of these hold — the joker is
+         unusable this turn (botJokerUsable is false); at least one
+         opponent is down with 2 or fewer cards in hand, so the round
+         can plausibly end before the bot's next turn; and EVERY legal
+         non-joker discard is a direct gift (botGiftTo) to EVERY such
+         threatening opponent. Then, and only then, shedding the 50
+         points beats handing the round to the threat. */
+  if (jokers.length && nonJokers.length) {
+    const threats = game.seats.map((x, i) => i)
+      .filter(i => i !== seatIdx && game.seats[i].down && game.seats[i].hand.length <= 2);
+    if (threats.length && !botJokerUsable(game, seatIdx, jokers[0])
+      && threats.every(t => nonJokers.every(c => botGiftTo(game, c, t)))) {
+      return jokers[0];
+    }
+  }
+  const pool = nonJokers.length ? nonJokers : legal;
   const grouping = !s.down ? chooseBotGrouping(game, seatIdx) : null;
   const keepIds = new Set();
   if (grouping) grouping.forEach(g => g.cards.forEach(c => keepIds.add(c.id)));
   if (!s.down) cardsInAnyGroup(s.hand, currentContract(game)).forEach(id => keepIds.add(id));
   let best = null, bestScore = 1e9;
-  for (const card of s.hand) {
-    if (game.drawnFromPile && game.drawnId === card.id) {
-      const dup = s.hand.some(c => c.id !== card.id && !c.joker && !card.joker && c.rank === card.rank && c.suit === card.suit) || (card.joker && s.hand.some(c => c.id !== card.id && c.joker));
-      if (!dup) continue;
-    }
+  for (const card of pool) {
     let keep = 0;
     if (keepIds.has(card.id)) keep += 6;
     if (card.joker) keep += 7;
@@ -1201,7 +1262,7 @@ function chooseBotDiscard(game, seatIdx) {
     const score = keep + gift - cardPoints(card) / 8;
     if (score < bestScore) { bestScore = score; best = card; }
   }
-  return best || s.hand[0];
+  return best || pool[0] || s.hand[0];
 }
 function botTakeTurn(game, seatIdx) {
   if (game.paused) return; // a paused (solo) game never advances
@@ -1359,7 +1420,7 @@ function send(ws, obj) { try { if (ws && ws.readyState === 1) ws.send(JSON.strin
    zombie that must be taken down. A successful rejoin sends inRoom:true
    here, immediately followed by the restored state view. */
 function authedMsg(acct, extra) {
-  const out = Object.assign({ t: 'authed', token: acct.token, acct: publicStats(acct), inRoom: acctRoom.has(acct.username) }, extra || {});
+  const out = Object.assign({ t: 'authed', token: acct.token, acct: publicStats(acct), inRoom: acctRoom.has(acct.username), saved: savedSummary(acct.username) }, extra || {});
   // a player booted for inactivity while disconnected gets the notice
   // exactly once, on their next sign-in
   if (acct.bootNotice) { out.bootNotice = true; acct.bootNotice = false; saveStore(); }
@@ -1408,6 +1469,103 @@ function restoreSnapshot(game) {
   if (game.phase === 'arrange') later(game, R(800, 1600), () => maybeFlip(game));
   broadcastRoom(game.room);
   return true;
+}
+
+/* ---------------- Saved games (single player SAVE & LEAVE) ----------------
+   A solo player can bank a game in progress and walk away: the whole
+   game state is serialized into the durable store (store.saves, keyed
+   by username) and the live room is released with NO penalty. While a
+   save exists the account cannot start or join any other game; RESUME
+   rebuilds the game exactly and consumes the save; ABANDON deletes it
+   and applies the standard −2 quit penalty exactly once. The save is
+   pure JSON state (no timer handles, no functions), so it survives
+   server restarts and deploys — only LIVE games die with a restart. */
+const SAVE_BLOCK_MSG = 'You have a saved game waiting — resume it or abandon it before starting a new game.';
+function hasSavedGame(acct) { return !!(acct && store.saves && store.saves[acct.username]); }
+function savedSummary(username) {
+  const sv = store.saves && store.saves[username];
+  if (!sv) return null;
+  return {
+    round: sv.round, savedAt: sv.savedAt || 0,
+    you: (sv.seats || []).findIndex(s => s.acct === username),
+    seats: (sv.seats || []).map(s => ({ name: s.name, total: s.total || 0 })),
+  };
+}
+function serializeGame(room) {
+  const game = room.game;
+  return {
+    v: 1, savedAt: Date.now(),
+    round: game.round, dealer: game.dealer, phase: game.phase, stage: game.stage, turn: game.turn,
+    playsLeft: game.playsLeft, laidThisTurn: game.laidThisTurn,
+    drawnId: game.drawnId, drawnFromPile: game.drawnFromPile, mustDeck: game.mustDeck,
+    flipAvailable: game.flipAvailable, deck: game.deck, discardPile: game.discardPile,
+    lastDiscard: game.lastDiscard, lastDiscardTaker: game.lastDiscardTaker, lastDiscardKind: game.lastDiscardKind,
+    flipId: game.flipId, flipCard: game.flipCard, liveDiscardId: game.liveDiscardId,
+    outSeat: game.outSeat, track: game.track,
+    // a knock window is saved as its card + seats only: any knocks
+    // already registered are dropped, and the window restarts fresh
+    // (full 5s, bot decisions re-armed) when the game is resumed
+    window: game.window ? { card: game.window.card, discarder: game.window.discarder, nextSeat: game.window.nextSeat } : null,
+    seats: room.seats.map(s => ({
+      acct: s.acct || null, name: s.name, isBot: !!s.isBot,
+      hand: s.hand || [], down: !!s.down, piles: s.piles || [], ready: !!s.ready,
+      total: s.total || 0, roundScores: s.roundScores || [], jokersUsed: s.jokersUsed || 0,
+    })),
+  };
+}
+function buildSavedRoom(save) {
+  const room = makeRoom(null, false, 'single');
+  // Canonical card objects: after a JSON round-trip the same card can be
+  // referenced from several structures (deck, a hand, the discard pile,
+  // the window, the readout). Rebuild ONE object per card id and share
+  // it everywhere, exactly like the live game does.
+  const canon = new Map();
+  const cz = c => {
+    if (!c) return null;
+    if (!canon.has(c.id)) canon.set(c.id, { id: c.id, rank: c.rank, suit: c.suit, joker: !!c.joker });
+    return canon.get(c.id);
+  };
+  const seatData = save.seats || [];
+  seatData.forEach(sd => room.seats.push(makeSeat({ acct: sd.acct || null, name: sd.name, isBot: !!sd.isBot })));
+  const game = newGame(room); // standard shape; also resets per-game seat fields, restored below
+  seatData.forEach((sd, i) => {
+    const seat = room.seats[i];
+    seat.hand = (sd.hand || []).map(cz);
+    seat.down = !!sd.down;
+    seat.ready = !!sd.ready;
+    seat.total = sd.total || 0;
+    seat.roundScores = sd.roundScores || [];
+    seat.jokersUsed = sd.jokersUsed || 0;
+    seat.piles = (sd.piles || []).map(p => ({
+      id: p.id, type: p.type, rank: p.rank, suit: p.suit,
+      entries: (p.entries || []).map(e => ({ card: cz(e.card), as: e.as, moves: e.moves || 0 })),
+    }));
+  });
+  // pile ids created after the resume must never collide with restored ones
+  room.seats.forEach(s => (s.piles || []).forEach(p => { if (p.id >= pileSeq) pileSeq = p.id + 1; }));
+  game.round = save.round; game.dealer = save.dealer; game.phase = save.phase; game.stage = save.stage;
+  game.turn = save.turn; game.playsLeft = save.playsLeft; game.laidThisTurn = !!save.laidThisTurn;
+  game.drawnId = save.drawnId != null ? save.drawnId : null;
+  game.drawnFromPile = !!save.drawnFromPile; game.mustDeck = !!save.mustDeck;
+  game.deck = (save.deck || []).map(cz);
+  game.discardPile = (save.discardPile || []).map(cz);
+  game.lastDiscard = cz(save.lastDiscard);
+  game.lastDiscardTaker = save.lastDiscardTaker != null ? save.lastDiscardTaker : null;
+  game.lastDiscardKind = save.lastDiscardKind || null;
+  game.flipId = save.flipId != null ? save.flipId : null;
+  game.flipCard = cz(save.flipCard);
+  game.liveDiscardId = save.liveDiscardId != null ? save.liveDiscardId : null;
+  game.flipAvailable = cz(save.flipAvailable);
+  game.outSeat = save.outSeat != null ? save.outSeat : -1;
+  game.track = save.track || { takes: {}, knockInterest: {}, discards: [] };
+  game.window = save.window ? {
+    card: cz(save.window.card), discarder: save.window.discarder, nextSeat: save.window.nextSeat,
+    knocks: new Map(), resolved: false, endsAt: Date.now() + 5000,
+  } : null;
+  game.paused = false;
+  room.phase = 'game';
+  room.game = game;
+  return room;
 }
 
 /* ---------------- Lobby helpers ---------------- */
@@ -1612,6 +1770,37 @@ function handleMsg(conn, m) {
     return;
   }
   if (m.t === 'records') { send(ws, { t: 'records', acct: publicStats(acct) }); return; }
+  if (m.t === 'resumeSaved') {
+    const save = store.saves && store.saves[acct.username];
+    if (!save) { send(ws, { t: 'error', msg: 'No saved game to resume.' }); return; }
+    leaveCurrentRoom(conn, { silent: true });
+    const room = buildSavedRoom(save);
+    delete store.saves[acct.username]; // the save is consumed by resuming
+    saveStore();
+    const idx = room.seats.findIndex(s => s.acct === acct.username);
+    if (idx < 0) { send(ws, { t: 'error', msg: 'That saved game is damaged and cannot be resumed.' }); return; }
+    room.seats[idx].ws = ws;
+    room.seats[idx].connected = true;
+    room.hostSeat = idx;
+    acctRoom.set(acct.username, room);
+    conn.room = room;
+    // Re-kick whatever phase was saved through the pause-resume
+    // machinery: present the rebuilt game as paused and let resumeGame
+    // restart the interrupted phase (arrange -> maybeFlip, flip ->
+    // kickFlip, window -> kickWindow with the fresh window built above,
+    // turn -> botTakeTurn if a bot is to move, roundEnd -> advanceRound).
+    room.game.paused = true;
+    resumeGame(room.game);
+    send(ws, authedMsg(acct));
+    return;
+  }
+  if (m.t === 'abandonSaved') {
+    if (!hasSavedGame(acct)) { send(ws, { t: 'error', msg: 'No saved game to abandon.' }); return; }
+    delete store.saves[acct.username];
+    applyQuitPenalty(acct.username); // the standard −2, exactly once, floor 0 (also persists the store)
+    send(ws, authedMsg(acct));
+    return;
+  }
   if (m.t === 'adminUsers') {
     // server-enforced: non-admin accounts are rejected here, not just in the UI.
     // Only username + screen name + rank are ever exposed — never tokens.
@@ -1659,6 +1848,12 @@ function handleMsg(conn, m) {
   }
 
   /* --- room entry points --- */
+  // a banked saved game locks the account out of every other game until
+  // it is resumed or abandoned
+  if (['startSingle', 'startTutorial', 'createRoom', 'joinRoom', 'quickGame'].includes(m.t) && hasSavedGame(acct)) {
+    send(ws, { t: 'error', msg: SAVE_BLOCK_MSG });
+    return;
+  }
   if (m.t === 'startSingle' || m.t === 'startTutorial') {
     leaveCurrentRoom(conn, { silent: true });
     const mode = m.t === 'startSingle' ? 'single' : 'tutorial';
@@ -1759,6 +1954,23 @@ function handleMsg(conn, m) {
   if (!game || myIdx < 0) return;
   if (m.t === 'resume') { resumeGame(game); return; }
   if (m.t === 'takeback') { reclaimSeat(room, myIdx); return; }
+  if (m.t === 'saveLeave') {
+    // SAVE & LEAVE (single player only): bank the whole game in the
+    // durable store and release the live room with NO penalty. The
+    // account stays locked out of new games until it resumes or
+    // abandons the save (see the entry-point guard and abandonSaved).
+    if (room.mode !== 'single' || game.ended || game.phase === 'gameEnd') {
+      send(ws, { t: 'error', msg: 'Saving is only available during a single-player game.' });
+      return;
+    }
+    store.saves[acct.username] = JSON.parse(JSON.stringify(serializeGame(room)));
+    saveStore();
+    destroyRoom(room); // clears timers + the account->room mapping; no penalty, no record
+    conn.room = null;
+    send(ws, { t: 'leftRoom', saved: true });
+    send(ws, authedMsg(acct));
+    return;
+  }
   if (game.paused) return; // frozen solid until the solo player taps continue
   const seat = room.seats[myIdx];
   if (seatBotControlled(seat) && seat.acct !== acct.username) return;

@@ -77,9 +77,9 @@ const selected = new Set();
 const sent = [];
 const view = { game: { myHand: [] } };
 const holder = { render: () => {} };
-const mod = new Function('document', '$', 'cardEl', 'selected', 'view', 'send', 'renderGame', 'maybeAskPlays',
+const mod = new Function('document', '$', 'cardEl', 'selected', 'selOrder', 'view', 'send', 'renderGame', 'maybeAskPlays',
   html.slice(hb, he) + '\nreturn { renderHand, attachCardGestures };')(
-  documentShim, () => handRoot, cardEl, selected, view, o => sent.push(o), () => holder.render(), () => {});
+  documentShim, () => handRoot, cardEl, selected, [], view, o => sent.push(o), () => holder.render(), () => {});
 holder.render = () => mod.renderHand(view.game);
 
 const mkHand = n => Array.from({ length: n }, (_, i) => ({ id: i + 1, rank: (i % 13) + 1, suit: 'shdc'[i % 4], joker: false }));

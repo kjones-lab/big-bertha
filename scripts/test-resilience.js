@@ -98,7 +98,7 @@ check('error handler routes through bbRouteError with game-screen visibility',
   html.includes("bbRouteError(m.msg, $('scr-game').classList.contains('on'))"));
 check('gametoast element lives inside the game screen',
   html.indexOf('id="gametoast"') > html.indexOf('id="scr-game"') &&
-  html.indexOf('id="gametoast"') < html.indexOf('<button id="knockBtn"'));
+  html.indexOf('id="gametoast"') < html.indexOf('id="connbanner"'));
 check('gametoast style exists', /#gametoast\{/.test(html) && /#gametoast\.on\{/.test(html));
 
 /* ================= 3. Zombie table ================= */
@@ -160,15 +160,15 @@ check('server authedMsg carries inRoom from acctRoom',
 check('server has exactly one literal authed payload (inside authedMsg)',
   serverSrc.split("t: 'authed'").length - 1 === 1,
   'count=' + (serverSrc.split("t: 'authed'").length - 1));
-check('all four authed sends go through authedMsg',
-  serverSrc.split('send(ws, authedMsg(').length - 1 === 4,
+check('all authed sends go through authedMsg (7 call sites: create/auth/setName/transfer + save/resume/abandon refreshes)',
+  serverSrc.split('send(ws, authedMsg(').length - 1 === 7,
   'count=' + (serverSrc.split('send(ws, authedMsg(').length - 1));
 check('rejoin still sends the restored state view after authed',
   serverSrc.includes("send(ws, { t: 'state', view: viewFor(room, idx) });"));
 
 /* ================= versions + syntax ================= */
-check('client marker bumped', html.includes('bertha-client: select-laydown-v15-testflight'));
-check('service-worker cache bumped to bertha-shell-v16', sw.includes("const CACHE = 'bertha-shell-v16';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v16-saveflow'));
+check('service-worker cache bumped to bertha-shell-v17', sw.includes("const CACHE = 'bertha-shell-v17';"));
 {
   const blocks = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   let parseOk = blocks.length > 0;

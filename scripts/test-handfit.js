@@ -85,8 +85,8 @@ check('big deck/discard cards are NOT shrunk',
     (html.match(/deadcard/g) || []).length === 2, 'occurrences=' + (html.match(/deadcard/g) || []).length);
 }
 
-check('client marker bumped', html.includes('bertha-client: select-laydown-v19-turntext'));
-check('service-worker cache bumped to bertha-shell-v20', sw.includes("const CACHE = 'bertha-shell-v20';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v20-jokermoves'));
+check('service-worker cache bumped to bertha-shell-v21', sw.includes("const CACHE = 'bertha-shell-v21';"));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL CHECKS PASSED');
 process.exit(failures ? 1 : 0);

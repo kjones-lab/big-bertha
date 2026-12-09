@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v19-turntext -->
+<!-- bertha-client: select-laydown-v20-jokermoves -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -93,7 +93,7 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 .selbadge{position:absolute; top:-9px; left:-9px; width:20px; height:20px; border-radius:50%; background:#00e0ff; color:#05303c; font-size:14px; font-weight:900; line-height:20px; text-align:center; border:2px solid #eafcff; box-shadow:0 2px 5px rgba(0,0,0,.55); z-index:5; pointer-events:none;}
 .card.lockedj{transform:rotate(180deg);}
 .lockbadge{position:absolute; top:-7px; right:-7px; background:var(--red); color:#fff; font-size:10px; font-weight:800; border-radius:999px; padding:2px 6px; box-shadow:0 2px 4px rgba(0,0,0,.5); z-index:3;}
-.movetag{position:absolute; bottom:-7px; left:50%; transform:translateX(-50%); background:#241708; color:var(--gold); font-size:9px; padding:1px 5px; border-radius:99px; white-space:nowrap;}
+.movetag{position:absolute; bottom:2px; right:2px; background:#241708; color:var(--gold); font-size:9px; font-weight:800; padding:1px 5px; border-radius:99px; white-space:nowrap; z-index:4; box-shadow:0 1px 3px rgba(0,0,0,.5);}
 .mini{width:34px; height:48px; border-radius:5px;}
 .mini .tl{font-size:10px;} .mini .tl .su{font-size:8px;} .mini .pip{font-size:17px;} .mini .br{display:none;}
 /* mini joker: jester + JOKER on ONE line at a size that fits the 34px card.
@@ -195,7 +195,7 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 #boardwrap .card.joker .jk div:nth-child(2){font-size:8px !important; letter-spacing:.5px;}
 #boardwrap .card.joker .jk .word{font-size:9px; right:1px; top:3px; letter-spacing:1px;}
 #boardwrap .lockbadge{font-size:8px; padding:1px 4px; top:-5px; right:-5px;}
-#boardwrap .movetag{font-size:8px; bottom:-5px; padding:0 4px;}
+#boardwrap .movetag{font-size:9px; bottom:2px; right:2px; padding:1px 4px;}
 /* full-screen board viewer: hand-size cards, comfortable fan, grouped by
    owner; purely a viewer (no game actions inside) */
 #boardBigBody .pilegroup{margin:10px 0;}
@@ -204,6 +204,7 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 #boardBigBody .pile .card{margin-left:-30px;}
 #boardBigBody .pile.set .card{margin-left:-31px;}
 #boardBigBody .pile .card:first-child{margin-left:0;}
+#boardBigBody .movetag{font-size:11px; padding:2px 6px; bottom:3px; right:3px;}
 #midrow{display:flex; align-items:flex-start; gap:14px; justify-content:center; margin:2px 0;}
 .stackcol{display:flex; flex-direction:column; align-items:center; gap:4px;}
 .stackcol .lab{font-size:11px; letter-spacing:2px; font-weight:800; opacity:.8;}
@@ -950,7 +951,7 @@ function renderGame() {
         const pile = document.createElement('div'); pile.className = 'pile ' + p.type;
         p.entries.forEach(e => {
           const wrap = document.createElement('span'); wrap.style.position = 'relative'; wrap.style.display = 'inline-block';
-          const cel = cardEl({ rank: e.rank, suit: e.suit, joker: e.joker, id: 0 }, { locked: e.joker && e.locked, moves: e.joker && p.type === 'run' && !e.locked && e.moves > 0 ? '↻ ' + e.moves + '/3' : '' });
+          const cel = cardEl({ rank: e.rank, suit: e.suit, joker: e.joker, id: 0 }, { locked: e.joker && e.locked, moves: e.joker && p.type === 'run' && !e.locked ? e.moves + '/3' : '' });
           pile.appendChild(cel);
         });
         row.appendChild(pile);
@@ -1055,7 +1056,7 @@ function renderBoardBig() {
     byOwner[ownerIdx].forEach(p => {
       const pile = document.createElement('div'); pile.className = 'pile ' + p.type;
       p.entries.forEach(e => {
-        const cel = cardEl({ rank: e.rank, suit: e.suit, joker: e.joker, id: 0 }, { locked: e.joker && e.locked, moves: e.joker && p.type === 'run' && !e.locked && e.moves > 0 ? '↻ ' + e.moves + '/3' : '' });
+        const cel = cardEl({ rank: e.rank, suit: e.suit, joker: e.joker, id: 0 }, { locked: e.joker && e.locked, moves: e.joker && p.type === 'run' && !e.locked ? e.moves + '/3' : '' });
         pile.appendChild(cel);
       });
       row.appendChild(pile);

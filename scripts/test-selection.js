@@ -124,8 +124,8 @@ check('renderActions no longer drives a selection-count row', !html.includes('se
 check('the per-card selection visuals stay: cyan outline + ✓ badge classes intact',
   html.includes('.card.sel{') && html.includes('.selbadge{'));
 check('old uninformative discard alert is gone', !html.includes('Select exactly one card to discard.'));
-check('client marker bumped', html.includes('bertha-client: select-laydown-v20-jokermoves'));
-check('service-worker cache bumped to bertha-shell-v21', sw.includes("const CACHE = 'bertha-shell-v21';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v21-drawtap'));
+check('service-worker cache bumped to bertha-shell-v22', sw.includes("const CACHE = 'bertha-shell-v22';"));
 
 /* ---- self-heal + gesture hardening (source assertions) ---- */
 const pruneCount = html.split('selected.forEach(id => { if (!ids.has(id)) selected.delete(id); });').length - 1;
@@ -243,9 +243,9 @@ check('board cards are compact (40x56 vs 54x76 hand cards)',
   html.includes('#boardwrap .card{width:40px; height:56px;'));
 check('board lays owner groups out in two columns',
   html.includes('#board{display:grid; grid-template-columns:1fr 1fr;'));
-check('board piles fan tighter than hand cards (runs -29.5px, sets -30px)',
-  html.includes('.pile .card{margin-left:-29.5px;}') && html.includes('.pile.set .card{margin-left:-30px;}'));
-check('renderBoard tags piles with their type for the set fan',
+check('board piles fan wide at a 17px pitch (40px card, -23px margin; sets fan identically)',
+  html.includes('.pile .card{margin-left:-23px;}') && !html.includes('.pile.set .card{'));
+check('renderBoard tags piles with their type',
   html.includes("pile.className = 'pile ' + p.type;"));
 check('hand/deck/discard card sizes untouched',
   html.includes('--cardw:54px; --cardh:76px; --bigw:76px; --bigh:106px;'));

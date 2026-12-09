@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v20-jokermoves -->
+<!-- bertha-client: select-laydown-v21-drawtap -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -179,8 +179,12 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 .pilegroup .owner{font-size:12px; font-weight:800; color:var(--gold); margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .piles{display:flex; gap:6px; flex-wrap:wrap;}
 .pile{display:flex; position:relative; padding:2px 0;}
-.pile .card{margin-left:-29.5px;}
-.pile.set .card{margin-left:-30px;}
+/* board piles fan WIDE: a 17px visible pitch at the 40px card width,
+   so every covered card shows its full rank+suit corner. fanPile()
+   (FANPITCH) compresses the pitch inline for longer piles so a pile
+   always fits its grid column; this CSS value is the <=6-card pitch
+   and the pre-JS default. Sets and runs fan identically now. */
+.pile .card{margin-left:-23px;}
 .pile .card:first-child{margin-left:0;}
 .pile.sel{outline:2px dashed var(--gold); border-radius:10px;}
 /* board cards at 40x56 (~74% of hand size): big enough to read at a
@@ -201,13 +205,23 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 #boardBigBody .pilegroup{margin:10px 0;}
 #boardBigBody .owner{font-size:15px; font-weight:800; color:var(--gold); margin-bottom:4px;}
 #boardBigBody .piles{display:flex; gap:10px; flex-wrap:wrap;}
+/* viewer fan: a 24px visible pitch at the 54px card width (fanPile
+   compresses longer piles against the viewer row width) */
 #boardBigBody .pile .card{margin-left:-30px;}
-#boardBigBody .pile.set .card{margin-left:-31px;}
 #boardBigBody .pile .card:first-child{margin-left:0;}
 #boardBigBody .movetag{font-size:11px; padding:2px 6px; bottom:3px; right:3px;}
 #midrow{display:flex; align-items:flex-start; gap:14px; justify-content:center; margin:2px 0;}
 .stackcol{display:flex; flex-direction:column; align-items:center; gap:4px;}
 .stackcol .lab{font-size:11px; letter-spacing:2px; font-weight:800; opacity:.8;}
+/* direct-manipulation draw: on the viewer's draw stage the deck itself
+   is the draw control (and the discard pile, when the top is takeable).
+   The tappable stack carries a soft gold ring in the same glow family
+   as the knock/selection highlights — a state cue, not a label. The
+   class is toggled by renderGame from bbDrawTap, so it exists exactly
+   when a tap would send a draw and nowhere else. */
+.stackcol.drawtap{cursor:pointer;}
+.stackcol.drawtap .card{animation:drawpulse 1.6s ease-in-out infinite;}
+@keyframes drawpulse{0%,100%{box-shadow:0 0 0 2px var(--gold), 0 0 12px 3px rgba(242,177,52,.45), 0 2px 5px rgba(0,0,0,.45);}50%{box-shadow:0 0 0 2px var(--gold), 0 0 20px 7px rgba(242,177,52,.75), 0 2px 5px rgba(0,0,0,.45);}}
 #lastdisc{min-width:92px; background:rgba(0,0,0,.35); border:1px solid rgba(242,177,52,.3); border-radius:12px; padding:8px 10px; text-align:center;}
 #lastdisc .lab{font-size:9px; letter-spacing:1.5px; opacity:.75; font-weight:800;}
 #lastdisc .val{font-size:30px; font-weight:900; line-height:1.1;}
@@ -409,8 +423,8 @@ a{color:var(--gold);}
   <div id="status"></div>
   <div id="midrow">
     <div class="stackcol"><div class="lab" style="visibility:hidden">CHAT</div><button id="chatfab" aria-label="Chat">💬</button></div>
-    <div class="stackcol"><div class="lab">DECK</div><div id="deckslot"></div><div class="muted" id="deckcount"></div></div>
-    <div class="stackcol"><div class="lab">DISCARD</div><div id="discardslot"></div></div>
+    <div class="stackcol" id="deckcol"><div class="lab">DECK</div><div id="deckslot"></div><div class="muted" id="deckcount"></div></div>
+    <div class="stackcol" id="discardcol"><div class="lab">DISCARD</div><div id="discardslot"></div></div>
     <div id="lastdisc"><div class="lab" id="lastdisclab">LAST DISCARDED</div><div class="val" id="lastdiscval">—</div><div id="lastdiscby"></div></div>
   </div>
   <div id="actions"><button id="knockBtn">KNOCK</button></div>
@@ -647,6 +661,20 @@ function gameGoneNotice() {
 $('btnGoneMenu').onclick = () => $('ovlGone').classList.remove('on');
 $('btnResumeGame').onclick = () => { send({ t: 'resume' }); };
 $('btnTakeback').onclick = () => { send({ t: 'takeback' }); };
+/* direct-manipulation draw taps: the deck stack (card + count label)
+   and the discard stack are the draw controls. Both handlers re-check
+   bbDrawTap at tap time, so a tap in any other state — an opponent's
+   turn, the flip race, a knock window, a dead pile top, a must-deck
+   draw — sends nothing at all. The acts sent are the exact ones the
+   old Draw / Take buttons sent. */
+$('deckcol').onclick = () => {
+  const dtap = view && view.game ? bbDrawTap(view.game, view.you) : null;
+  if (dtap) send({ t: 'act', a: 'draw', source: 'deck' });
+};
+$('discardcol').onclick = () => {
+  const dtap = view && view.game ? bbDrawTap(view.game, view.you) : null;
+  if (dtap && dtap.pile) send({ t: 'act', a: 'draw', source: dtap.pile });
+};
 function handle(m) {
   if (m.t === 'authed') {
     acct = m.acct;
@@ -830,6 +858,32 @@ function bbDiscardDead(g, you) {
   return !!(g.discardTop && !g.discardLive);
 }
 /* DEADCARD-END */
+/* DRAWTAP-BEGIN — direct-manipulation draw: there are no draw buttons.
+   On the viewer's draw stage, tapping the DECK draws from the deck and
+   tapping the DISCARD PILE takes the pile card. This helper is the one
+   legal-state gate for both the tap handlers and the gold glow, and it
+   encodes exactly the states in which the old buttons were offered:
+   phase 'turn', stage 'draw', the viewer's own turn, and the viewer's
+   seat not bot-substituted/booted (a bot is driving that seat — the
+   human's taps must not fight it). The pile tap's source mirrors the
+   old buttons verbatim: 'flip' while the flip card is on offer (the
+   post-flip first-player choice), else 'discard' when
+   g.discardTop && g.discardLive && !g.mustDeck — a dead top or a
+   must-deck draw (after a knock win) leaves the pile tap inert.
+   Returns null when no draw tap is live; otherwise { deck:'deck',
+   pile: <source|null> } — the deck tap is live whenever the state is.
+   Extracted by scripts/test-drawtap.js */
+function bbDrawTap(g, you) {
+  if (!g || !g.seats || !g.seats[you]) return null;
+  if (g.phase !== 'turn' || g.stage !== 'draw' || g.turn !== you) return null;
+  const me = g.seats[you];
+  if (me.substituted || me.booted) return null;
+  let pile = null;
+  if (g.flipAvailable) pile = 'flip';
+  else if (g.discardTop && g.discardLive && !g.mustDeck) pile = 'discard';
+  return { deck: 'deck', pile };
+}
+/* DRAWTAP-END */
 /* STANDPILL-BEGIN — per-seat standing indicator: current place medal +
    cumulative total (points are BAD — lowest total leads). Places use the
    game's shared-placement rule: place = 1 + the number of totals strictly
@@ -875,6 +929,55 @@ function sizeBoard(g) {
   bw.style.height = h + 'px';
 }
 /* BOARDGROW-END */
+/* FANPITCH-BEGIN — board pile fan width. Piles fan WIDE so each covered
+   card's rank+suit corner is readable: the visible pitch targets 17px
+   on the board (40px cards) and 24px in the full-screen viewer (54px
+   cards). The pitch is budgeted per owner ROW: piles sharing a row
+   split its width, so the row's pitch is
+   (row width - gaps - one card width per pile) / (total fan steps),
+   capped at the target — a lone pile gets exactly
+   min(target, (column width - card width) / (n - 1)). Budgeting by row
+   is what keeps the fan purely horizontal in effect: a group that fit
+   on one line still fits on one line, so card heights, the board's top
+   edge and the grow-only height ratchet are completely unaffected.
+   The pitch is floored at 8px whenever that still fits the row, and
+   only drops below 8 (hard floor 4) when a row is so dense that 8px
+   cannot fit — fitting always wins, and at the floor the piles are
+   narrower than the old fan, so a row can never gain lines either.
+   The pile-picker rows (.playfan) are NOT fanned by this — their
+   captions identify the piles.
+   Extracted by scripts/test-drawtap.js (pitch units) and asserted
+   geometrically by scripts/geometry-drawtap.js */
+function bbFanRowPitch(counts, cardW, availW, maxPitch, gap) {
+  const k = counts.length;
+  if (!k || !(availW > cardW)) return maxPitch;
+  let spread = 0;
+  counts.forEach(n => { spread += Math.max(0, n - 1); });
+  if (!spread) return maxPitch;
+  const raw = (availW - gap * (k - 1) - cardW * k) / spread;
+  if (raw >= 8) return Math.min(maxPitch, raw);
+  return Math.max(4, raw); // absurdly dense row: fitting beats the 8px floor
+}
+function bbFanPitch(n, cardW, availW, maxPitch) {
+  return bbFanRowPitch([n], cardW, availW, maxPitch, 0);
+}
+function fanRow(row) {
+  const piles = [...row.children].filter(el => el.classList.contains('pile'));
+  if (!piles.length) return;
+  const inViewer = !!row.closest('#boardBigBody');
+  const firstCard = row.querySelector('.pile .card');
+  const cardW = (firstCard && firstCard.offsetWidth) || (inViewer ? 54 : 40);
+  const availW = row.clientWidth;
+  if (!(availW > cardW)) return; // hidden / pre-layout: the CSS pitch stands
+  const pitch = bbFanRowPitch(piles.map(p => p.children.length), cardW, availW, inViewer ? 24 : 17, inViewer ? 10 : 6);
+  piles.forEach(pile => {
+    const kids = pile.children;
+    for (let i = 1; i < kids.length; i++) kids[i].style.marginLeft = (pitch - cardW) + 'px';
+  });
+}
+function fanBoardIn(root) { if (root) root.querySelectorAll('.piles').forEach(fanRow); }
+window.addEventListener('resize', () => { fanBoardIn($('board')); if (typeof boardOn !== 'undefined' && boardOn) fanBoardIn($('boardBigBody')); });
+/* FANPITCH-END */
 function cardColor(c) {
   if (!c) return 'var(--cream)';
   if (c.joker) return 'var(--gold)';
@@ -960,6 +1063,7 @@ function renderGame() {
       board.appendChild(grp);
     });
   }
+  fanBoardIn(board); // wide fan: set each pile's pitch to fit its column (horizontal only)
   sizeBoard(g); // grow-only board: set the explicit height from the content just rendered
   if (boardOn) renderBoardBig(); // the open viewer tracks live state
   // deck & discard
@@ -969,6 +1073,12 @@ function renderGame() {
   if (g.phase === 'flip' && g.flipCard) $('discardslot').appendChild(cardEl(g.flipCard, { big: true }));
   else if (g.discardTop) { const dc = cardEl(g.discardTop, { big: true }); if (bbDiscardDead(g, view.you)) dc.classList.add('deadcard'); $('discardslot').appendChild(dc); }
   else { const ph = cardEl(null, { big: true }); ph.style.opacity = '.35'; $('discardslot').appendChild(ph); }
+  // direct-manipulation draw glow: the deck glows whenever the viewer
+  // may draw; the discard glows only when its tap would actually take
+  // (live top, or the flip card on offer — never dead, never must-deck)
+  const dtap = bbDrawTap(g, view.you);
+  $('deckcol').classList.toggle('drawtap', !!dtap);
+  $('discardcol').classList.toggle('drawtap', !!(dtap && dtap.pile));
   $('lastdiscval').textContent = cardText(g.lastDiscard);
   $('lastdiscval').style.color = cardColor(g.lastDiscard);
   $('lastdisclab').textContent = g.lastDiscardKind === 'flip' ? 'FLIP CARD' : 'LAST DISCARDED';
@@ -1064,6 +1174,7 @@ function renderBoardBig() {
     grp.appendChild(row);
     body.appendChild(grp);
   });
+  fanBoardIn(body); // wide fan at viewer pitch, compressed to the row width
 }
 $('btnBoard').onclick = () => bbToggleBoard();
 $('btnCloseBoard').onclick = () => bbSetBoard(false);
@@ -1208,11 +1319,11 @@ function renderActions(g, me) {
     if (me.ready) A.appendChild(btn('✔ Ready — waiting…', () => {}, 'gold'));
   }
   if (g.phase === 'turn' && g.turn === view.you) {
-    if (g.stage === 'draw') {
-      A.appendChild(btn('Draw from deck', () => send({ t: 'act', a: 'draw', source: 'deck' }), 'gold'));
-      if (g.flipAvailable) A.appendChild(btn('Take the flip card ' + cardText(g.flipAvailable), () => send({ t: 'act', a: 'draw', source: 'flip' })));
-      else if (g.discardTop && g.discardLive && !g.mustDeck) A.appendChild(btn('Take discard ' + cardText(g.discardTop), () => send({ t: 'act', a: 'draw', source: 'discard' })));
-    } else if (g.stage === 'act') {
+    // The draw stage renders NOTHING here: drawing is direct
+    // manipulation — tap the deck or the discard pile (see bbDrawTap
+    // and the #deckcol / #discardcol tap handlers). The row keeps its
+    // fixed min-height, so the hand never shifts when the stage changes.
+    if (g.stage === 'act') {
       if (!me.down && !g.laidThisTurn) A.appendChild(btn('LAY DOWN', onLayDownTap, 'gold'));
       if (me.down && g.playsLeft > 0) {
         if (selected.size === 0) {
@@ -1851,9 +1962,9 @@ function openRules() {
   <p>After the deal, arrange your hand as long as you like — no clock — then tap <b>READY</b>.</p>
   <p>The dealer flips the top card. It's a pure speed race: the first player to knock takes it and takes the first turn.</p>
   <p>A joker can never be the flip card — it gets shuffled back into the deck and a new card flips.</p>
-  <p>If nobody knocks, the player left of the dealer may take the flip card, or draw from the deck instead.</p>
+  <p>If nobody knocks, the player left of the dealer may tap the flip card to take it, or tap the deck to draw instead.</p>
   <h3>5. Your Turn</h3>
-  <p>Draw a card — the deck, or the live discard when it's offered.</p>
+  <p>Draw a card — tap the deck, or tap the live discard to take it when it's offered.</p>
   <p>If you can complete your contract and haven't laid down yet, you may lay down. But on that turn you cannot play on piles.</p>
   <p>If you're already down, you may play up to 3 cards from your hand onto <b>any</b> piles on the board.</p>
   <p>End your turn by discarding 1 card. The discard does not count against your 3 pile plays.</p>

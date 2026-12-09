@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v18-sortfix -->
+<!-- bertha-client: select-laydown-v19-turntext -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1175,10 +1175,11 @@ function statusMsg(g, me) {
     return name(g.window.discarder) + ' discarded the ' + cardText(g.window.card) + '.';
   }
   if (g.phase === 'turn') {
-    if (g.turn !== view.you) return name(g.turn) + (g.seats[g.turn].isBot || !g.seats[g.turn].connected ? ' is thinking…' : ' is playing…');
-    if (g.stage === 'draw') return 'Your turn — draw a card.';
-    if (me.down) return 'You are DOWN. Play up to ' + g.playsLeft + ' card(s) on piles, then discard.';
-    return 'Your turn — tap cards to pick your laydown, then tap LAY DOWN. Or just discard.';
+    // Whose turn it is, and nothing more — no coaching in normal play
+    // (the user struck the instructional variants). seats[].name is the
+    // server's display name, so a substituted seat reads "Name (Bot)".
+    if (g.turn === view.you) return 'Your turn.';
+    return name(g.turn) + "'s turn.";
   }
   if (g.phase === 'roundEnd') return 'Round over!';
   if (g.phase === 'gameEnd') return 'Game over!';

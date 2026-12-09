@@ -11,6 +11,10 @@
      #status element and a single writer for it (the reported duplicate
      rendering has no second DOM path; the DOM-level uniqueness is
      asserted live in scripts/geometry-knock.js).
+   Also covers the TURN-PHASE simplification: every turn stage variant
+   (pre-draw, post-draw, down/act, must-deck, opponent, substituted
+   opponent) collapses to the whose-turn sentence only — "Your turn." /
+   "{Name}'s turn." — and the old instructional forms are gone.
    Run: node scripts/test-status.js  (exit 1 on any failure) */
 'use strict';
 const fs = require('fs');
@@ -83,12 +87,54 @@ function game(over) {
   check('discarder still sees the table-deciding note', statusMsg(g, {}) === 'You discarded the A♠. The table is deciding…', statusMsg(g, {}));
 }
 
+/* ---- (d) turn phase: whose turn, nothing more ---- */
+{
+  const cases = [
+    // [label, game overrides, viewer, me, expected]
+    ['viewer pre-draw', {}, 0, {}, 'Your turn.'],
+    ['viewer post-draw, not down', { stage: 'act' }, 0, { down: false }, 'Your turn.'],
+    ['viewer down/act stage', { stage: 'act', playsLeft: 3 }, 0, { down: true }, 'Your turn.'],
+    ['viewer must-deck draw', { mustDeck: true }, 0, {}, 'Your turn.'],
+    ["opponent's turn (pre-draw)", { turn: 3 }, 0, {}, "Betsy Bear's turn."],
+    ["opponent's turn (act stage)", { turn: 2, stage: 'act' }, 0, {}, "Han Slav's turn."],
+  ];
+  for (const [label, over, you, me, want] of cases) {
+    const g = game(Object.assign({ phase: 'turn' }, over));
+    const view = { you, game: g };
+    const { statusMsg } = fns(view);
+    check('(d) turn note — ' + label, statusMsg(g, me) === want, statusMsg(g, me));
+  }
+  // a substituted seat's display name (as seatPub delivers it, with the
+  // " (Bot)" suffix) flows straight into the whose-turn sentence
+  const g = game({ phase: 'turn', turn: 1 });
+  g.seats[1] = { name: 'Slick (Bot)' };
+  const view = { you: 0, game: g };
+  const { statusMsg } = fns(view);
+  check("(d) turn note — substituted opponent", statusMsg(g, {}) === "Slick (Bot)'s turn.", statusMsg(g, {}));
+  // no turn state may carry any of the old coaching fragments
+  const coaching = ['tap cards to pick your laydown', 'Or just discard', 'is playing', 'is thinking', 'draw a card', 'You are DOWN'];
+  let leaked = '';
+  for (const [, over, you, me] of cases) {
+    const gg = game(Object.assign({ phase: 'turn' }, over));
+    const { statusMsg: sm } = fns({ you, game: gg });
+    const out = sm(gg, me);
+    for (const frag of coaching) if (out.includes(frag)) leaked = frag + ' in "' + out + '"';
+  }
+  check('(d) no coaching fragment in any turn state', leaked === '', leaked);
+}
+
 /* ---- the old long forms are gone ---- */
 check('old MINE! sentence is gone', !html.includes('is yours FREE with MINE!'));
 check('old KNOCK sentence is gone', !html.includes('KNOCK to steal it'));
 check('old flip sentence is gone', !html.includes('Flip card! First KNOCK takes it'));
 check('new flip form present in statusMsg source', statusSrc.includes("'Flip card: ' + cardText(g.flipCard) + ' — KNOCK to go first.'"));
 check('new MINE! form present in statusMsg source', statusSrc.includes("' — MINE! takes it free.'"));
+check('old turn coaching gone from statusMsg source',
+  !statusSrc.includes('tap cards to pick your laydown') && !statusSrc.includes('Or just discard') &&
+  !statusSrc.includes('is playing') && !statusSrc.includes('is thinking') &&
+  !statusSrc.includes('Your turn — draw a card.') && !statusSrc.includes('You are DOWN. Play up to'));
+check('whose-turn forms present in statusMsg source',
+  statusSrc.includes("return 'Your turn.';") && statusSrc.includes("name(g.turn)") && statusSrc.includes("'s turn."));
 
 /* ---- exactly one status element, exactly one writer ---- */
 check('exactly one #status element in the client', (html.match(/id="status"/g) || []).length === 1);

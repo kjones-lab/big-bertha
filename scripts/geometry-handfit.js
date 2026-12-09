@@ -77,7 +77,8 @@ const FIXTURE = `
       discardCls: (document.querySelector('#discardslot .card') || { className: '' }).className,
       discardFilter: (() => { const c = document.querySelector('#discardslot .card'); return c ? getComputedStyle(c).filter : ''; })(),
       screenScroll: scr.scrollHeight, handTwoRow: hand.classList.contains('tworow'),
-      selcountOn: document.querySelector('#selcount').classList.contains('on'),
+      selcountExists: !!document.querySelector('#selcount'),
+      boardH: bw.getBoundingClientRect().height, boardTop: bw.getBoundingClientRect().top,
       actionsText: document.querySelector('#actions').textContent,
     };
   };
@@ -115,15 +116,21 @@ const FIXTURE = `
   let m = await page.evaluate(() => window.__measure());
   console.log('  A) hand bottom=' + m.hand.bottom.toFixed(1) + ' (viewport 844), cards=' +
     m.cards.map(c => c.bottom.toFixed(0)).join('/') + ', board client/scroll=' + m.boardClient + '/' + m.boardScroll +
-    ', actions="' + m.actionsText.replace(/\s+/g, ' ').trim() + '", selcount on=' + m.selcountOn);
-  check('A: DOWN-player action rows all rendered (hint + PLAY ON A PILE + DISCARD + Sorts)',
-    m.actionsText.includes('PLAY ON A PILE') && m.actionsText.includes('DISCARD') && m.actionsText.includes('Sort: Rank') && m.actionsText.includes('Sort: Suit') && m.selcountOn);
+    ', actions="' + m.actionsText.replace(/\s+/g, ' ').trim() + '", selcount exists=' + m.selcountExists);
+  check('A: DOWN-player action rows all rendered (PLAY ON A PILE + DISCARD + Sorts) and NO selection-count row',
+    m.actionsText.includes('PLAY ON A PILE') && m.actionsText.includes('DISCARD') && m.actionsText.includes('Sort: Rank') && m.actionsText.includes('Sort: Suit') && !m.selcountExists);
   check('A: hand element fully inside the viewport', m.hand.bottom <= 844 && m.hand.top >= 0, 'bottom=' + m.hand.bottom.toFixed(1));
   check('A: both hand cards fully visible', m.cards.length === 2 && m.cards.every(c => c.bottom <= 844 && c.top >= 0),
     m.cards.map(c => c.top.toFixed(0) + '..' + c.bottom.toFixed(0)).join(', '));
   check('A: selected card checkmark badge fully inside the viewport',
     !!m.badge && m.badge.top >= 0 && m.badge.bottom <= 844, m.badge ? 'badge ' + m.badge.top.toFixed(0) + '..' + m.badge.bottom.toFixed(0) : 'no badge');
-  check('A: game screen itself does not scroll (column fits)', m.screenScroll <= 845, 'scrollHeight=' + m.screenScroll);
+  // Grow-only board: the board grew to its content (172) and the column
+  // overflows the content box by ~42px into the bottom padding — the
+  // screen's safety-valve scroll. The invariant that matters (the
+  // original bug) is that NOTHING is clipped: the hand and badge sit
+  // fully inside the visible screen box (see the checks above).
+  check('A: safety-valve scroll only — nothing clipped past the screen box', m.hand.bottom <= 844 && m.screenScroll - 44 <= 844 + 42 + 1,
+    'scrollHeight=' + m.screenScroll + ' hand bottom=' + m.hand.bottom.toFixed(1));
 
   /* ---------- B) mid-game compact-board regression ---------- */
   await page.evaluate(() => {
@@ -170,11 +177,16 @@ const FIXTURE = `
   });
   m = await page.evaluate(() => window.__measure());
   console.log('  C) two-row=' + m.handTwoRow + ', hand bottom=' + m.hand.bottom.toFixed(1) + ', cards=' + m.cards.length +
-    ', board client/scroll=' + m.boardClient + '/' + m.boardScroll + ', screen scrollHeight=' + m.screenScroll);
+    ', board client/scroll=' + m.boardClient + '/' + m.boardScroll + ', board h=' + m.boardH + ', screen scrollHeight=' + m.screenScroll);
   check('C: hand is in two-row mode at 15 cards', m.handTwoRow && m.cards.length === 15);
-  check('C: both hand rows fully on screen', m.hand.bottom <= 844 && m.cards.every(c => c.bottom <= 844 && c.top >= 0),
-    'bottom=' + m.hand.bottom.toFixed(1));
-  check('C: game screen itself does not scroll', m.screenScroll <= 845, 'scrollHeight=' + m.screenScroll);
+  // Grow-only board (amended Item 2): the board does NOT yield for the
+  // two-row hand — it holds its base height and the game screen's own
+  // scroll is the safety valve. The hand must stay fully REACHABLE:
+  // every card above the bottom of the scrollable content area.
+  check('C: board holds its base height (140) — it never shrinks for the hand', Math.abs(m.boardH - 140) <= 1, 'boardH=' + m.boardH);
+  check('C: both hand rows fully reachable inside the scrollable screen',
+    m.cards.every(c => c.bottom <= m.screenScroll - 44 + 1 && c.top >= 0),
+    'hand bottom=' + m.hand.bottom.toFixed(1) + ' content bottom=' + (m.screenScroll - 44));
 
   /* ---------- D) dead discard-pile face (grey = DEAD only: a not-live top;
        the knock window and mustDeck show a live top in FULL color) ---------- */

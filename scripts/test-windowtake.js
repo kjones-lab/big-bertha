@@ -38,6 +38,7 @@ const mainBlock = sliceBetween(serverSrc, 'function doFlip', 'function botTakeTu
 const prelude = `
   function broadcastRoom() {}
   function later() { return 0; }
+  const FLIP_BEAT_MS = 1200, BOT_FLIP_MIN_MS = 2800, BOT_FLIP_MAX_MS = 4500, BOT_MINE_MIN_MS = 2200, BOT_MINE_MAX_MS = 3500, BOT_KNOCK_MIN_MS = 1800, BOT_KNOCK_MAX_MS = 4200;
   const R = (a, b) => a;
   function shuffle(a) { return a; }
   function seatBotControlled() { return false; }

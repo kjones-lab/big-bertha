@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v14-pause -->
+<!-- bertha-client: select-laydown-v15-testflight -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -91,9 +91,6 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
    greyed and dimmed (midrow pile only — never the readout or hand) */
 .card.deadcard{filter:grayscale(.9) brightness(.75); opacity:.72;}
 .selbadge{position:absolute; top:-9px; left:-9px; width:20px; height:20px; border-radius:50%; background:#00e0ff; color:#05303c; font-size:14px; font-weight:900; line-height:20px; text-align:center; border:2px solid #eafcff; box-shadow:0 2px 5px rgba(0,0,0,.55); z-index:5; pointer-events:none;}
-#selcount{display:none; justify-content:center; align-items:center; gap:10px; font-size:13px; font-weight:800; color:#00e0ff; letter-spacing:.4px; padding:3px 0 0;}
-#selcount.on{display:flex;}
-#btnClearSel{background:rgba(0,224,255,.14); border:1px solid #00e0ff; color:#00e0ff; font-size:13px; font-weight:800; padding:4px 13px; border-radius:999px;}
 .card.lockedj{transform:rotate(180deg);}
 .lockbadge{position:absolute; top:-7px; right:-7px; background:var(--red); color:#fff; font-size:10px; font-weight:800; border-radius:999px; padding:2px 6px; box-shadow:0 2px 4px rgba(0,0,0,.5); z-index:3;}
 .movetag{position:absolute; bottom:-7px; left:50%; transform:translateX(-50%); background:#241708; color:var(--gold); font-size:9px; padding:1px 5px; border-radius:99px; white-space:nowrap;}
@@ -115,46 +112,68 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 #connbanner.on{display:block;}
 #topbar .round{font-family:Georgia,serif; font-weight:700; font-size:17px; color:var(--gold); letter-spacing:.5px;}
 #seats{display:flex; gap:8px; justify-content:space-between;}
-.seat{flex:1; background:rgba(30,19,10,.66); border:1px solid rgba(242,177,52,.28); border-radius:12px; padding:7px 8px; min-width:0; position:relative; transition:transform .12s;}
+.seat{flex:1; background:rgba(30,19,10,.66); border:1px solid rgba(242,177,52,.28); border-radius:12px; padding:5px 7px; min-width:0; position:relative; transition:transform .12s;}
 .seat.turn{border-color:var(--gold); box-shadow:0 0 0 2px rgba(242,177,52,.55), 0 0 16px rgba(242,177,52,.35);}
-.seat .nm{font-weight:800; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
-.seat .meta{display:flex; align-items:center; gap:6px; margin-top:3px; font-size:12px; flex-wrap:wrap;}
-.badge{font-size:10px; font-weight:800; padding:2px 7px; border-radius:99px; letter-spacing:.4px;}
+.seat .nm{font-weight:800; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.seat .meta{display:flex; align-items:center; gap:4px; margin-top:2px; font-size:11px; flex-wrap:wrap;}
+.badge{font-size:10px; font-weight:800; padding:2px 6px; border-radius:99px; letter-spacing:.4px; white-space:nowrap;}
+.standpill{background:rgba(0,0,0,.45); border:1px solid rgba(242,177,52,.5); color:var(--gold); font-size:11px; font-weight:800; padding:1px 6px; border-radius:99px; white-space:nowrap;}
 .badge.down{background:#1d7a3a; color:#eafff0;}
 .badge.notdown{background:#5a4632; color:#e8dcc4;}
-.seat.knocked{animation:thump .45s ease;}
+.seat.knocked{animation:thump .45s ease; border-color:#2ecc71; box-shadow:0 0 14px 3px rgba(46,204,113,.95), 0 0 22px rgba(46,204,113,.5);}
+/* the knocking hand: a small ✊ floating over the seat's top edge for the
+   whole knock window, tapping in a knock-knock … knock-knock rhythm.
+   Absolutely positioned — pure overlay, it can never shift the seat
+   card's layout or move anything else on screen. */
+.knockhand{position:absolute; top:-11px; right:6px; font-size:19px; line-height:1; z-index:6; pointer-events:none; filter:drop-shadow(0 2px 3px rgba(0,0,0,.55)); animation:knockknock 1.5s ease-in-out infinite;}
+@keyframes knockknock{0%,100%{transform:translateY(0) rotate(0deg)}8%{transform:translateY(3px) rotate(-14deg)}16%{transform:translateY(0) rotate(0deg)}24%{transform:translateY(3px) rotate(-14deg)}32%{transform:translateY(0) rotate(0deg)}}
 @keyframes thump{0%{transform:translateY(0)}25%{transform:translateY(7px) scale(.98)}50%{transform:translateY(0)}70%{transform:translateY(4px)}100%{transform:translateY(0)}}
 .seat .bubble{position:absolute; left:50%; bottom:calc(100% + 6px); transform:translateX(-50%); background:#fff8ec; color:var(--ink); font-size:12px; font-weight:700; padding:6px 10px; border-radius:12px; white-space:nowrap; box-shadow:0 4px 10px rgba(0,0,0,.4); z-index:30; display:none;}
 .seat .bubble::after{content:""; position:absolute; top:100%; left:50%; transform:translateX(-50%); border:6px solid transparent; border-top-color:#fff8ec;}
-/* The board is the column's shock absorber: flex:1 with min-height:0 lets it
-   shrink to whatever space is left and scroll INTERNALLY (overflow-y:auto),
-   so the fixed rows below it — above all the player's hand — are never
-   pushed off the bottom of the screen. */
-#boardwrap{position:relative; flex:1; min-height:0; margin:6px 0; background:rgba(24,14,7,.55); border:1px solid rgba(242,177,52,.25); border-radius:16px; padding:6px; overflow-y:auto;}
-/* every fixed row keeps its natural height; only the board gives up space */
-#topbar,#contractLabel,#seats,#coach,#windowbar,#midrow,#actions,#selcount,#handwrap{flex:none;}
+/* The board is STABLE and GROW-ONLY (family test flight: a board that
+   resized whenever anything else on screen changed was the #1 complaint).
+   Its top edge is anchored directly under the seats row and its height is
+   set explicitly by sizeBoard() in the render path: a fixed base height
+   when empty, growing DOWNWARD to fit the piles as they are played,
+   ratcheted so it never shrinks mid-round, capped at ~48% of the app
+   height — beyond the cap its content scrolls internally. Nothing else
+   on screen (status text, the takeback bar, selection state) can resize
+   or move it. If the whole stack outgrows the viewport, the game screen
+   itself scrolls (overflow-y:auto on .screen) as the safety valve. */
+#boardwrap{position:relative; flex:none; margin:6px 0; background:rgba(24,14,7,.55); border:1px solid rgba(242,177,52,.25); border-radius:16px; padding:6px; overflow-y:auto; cursor:pointer;}
+/* every row keeps its natural height; nothing in the column flexes */
+#topbar,#contractLabel,#seats,#coach,#windowbar,#midrow,#actions,#handwrap,#boardwrap{flex:none;}
 #boardwrap .blabel{position:absolute; top:6px; right:10px; font-size:11px; letter-spacing:2px; opacity:.7; font-weight:800;}
 #board{display:grid; grid-template-columns:1fr 1fr; column-gap:8px; align-items:start;}
 .pilegroup{margin:2px 0; min-width:0;}
 .pilegroup .owner{font-size:12px; font-weight:800; color:var(--gold); margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .piles{display:flex; gap:6px; flex-wrap:wrap;}
 .pile{display:flex; position:relative; padding:2px 0;}
-.pile .card{margin-left:-22.5px;}
-.pile.set .card{margin-left:-23px;}
+.pile .card{margin-left:-29.5px;}
+.pile.set .card{margin-left:-30px;}
 .pile .card:first-child{margin-left:0;}
 .pile.sel{outline:2px dashed var(--gold); border-radius:10px;}
-/* compact board cards (~61% of hand size) so the whole board fits without scrolling */
-#boardwrap .card{width:33px; height:46px; border-radius:5px;}
-#boardwrap .card .tl{font-size:11px; top:2px; left:3px;}
-#boardwrap .card .tl .su{font-size:9px;}
-#boardwrap .card .pip{font-size:19px;}
-#boardwrap .card .br{font-size:11px; bottom:2px; right:3px;}
+/* board cards at 40x56 (~74% of hand size): big enough to read at a
+   glance, fanned tight enough that an owner's groups stay on one row */
+#boardwrap .card{width:40px; height:56px; border-radius:6px;}
+#boardwrap .card .tl{font-size:13px; top:2px; left:4px;}
+#boardwrap .card .tl .su{font-size:11px;}
+#boardwrap .card .pip{font-size:24px;}
+#boardwrap .card .br{font-size:13px; bottom:2px; right:4px;}
 #boardwrap .card.joker{border-width:1px; box-shadow:0 0 0 1px rgba(255,215,0,.65), 0 0 9px 2px rgba(255,200,40,.7), 0 2px 4px rgba(0,0,0,.45);}
-#boardwrap .card.joker .jk .face{font-size:16px;}
-#boardwrap .card.joker .jk div:nth-child(2){font-size:7px !important; letter-spacing:.5px;}
-#boardwrap .card.joker .jk .word{font-size:8px; right:1px; top:3px; letter-spacing:1px;}
+#boardwrap .card.joker .jk .face{font-size:20px;}
+#boardwrap .card.joker .jk div:nth-child(2){font-size:8px !important; letter-spacing:.5px;}
+#boardwrap .card.joker .jk .word{font-size:9px; right:1px; top:3px; letter-spacing:1px;}
 #boardwrap .lockbadge{font-size:8px; padding:1px 4px; top:-5px; right:-5px;}
 #boardwrap .movetag{font-size:8px; bottom:-5px; padding:0 4px;}
+/* full-screen board viewer: hand-size cards, comfortable fan, grouped by
+   owner; purely a viewer (no game actions inside) */
+#boardBigBody .pilegroup{margin:10px 0;}
+#boardBigBody .owner{font-size:15px; font-weight:800; color:var(--gold); margin-bottom:4px;}
+#boardBigBody .piles{display:flex; gap:10px; flex-wrap:wrap;}
+#boardBigBody .pile .card{margin-left:-30px;}
+#boardBigBody .pile.set .card{margin-left:-31px;}
+#boardBigBody .pile .card:first-child{margin-left:0;}
 #midrow{display:flex; align-items:flex-start; gap:14px; justify-content:center; margin:2px 0;}
 .stackcol{display:flex; flex-direction:column; align-items:center; gap:4px;}
 .stackcol .lab{font-size:11px; letter-spacing:2px; font-weight:800; opacity:.8;}
@@ -172,16 +191,16 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 #hand.tworow{flex-direction:column; align-items:flex-start; padding-top:10px;}
 .handrow{display:flex; align-items:flex-end;}
 .handrow + .handrow{margin-top:8px;}
-/* a two-row hand needs ~84px more than a one-row hand; the board has NO
-   floor at all (min-height:0 above), so it yields whatever the second row
-   needs and both hand rows stay on screen — the compact board then
-   scrolls internally in this squeezed state. (An earlier 84px floor for
-   this case still clipped the hand under real iPhone safe-area insets,
-   so it was removed — the hand always wins.) */
+/* a two-row hand needs ~84px more than a one-row hand. The board never
+   yields (it is grow-only now), so with a fat hand the game screen's own
+   overflow-y:auto scroll is the safety valve that keeps both rows
+   reachable — the hand is never clipped by the column itself. */
 #hand .card.dragging{opacity:.85; z-index:50; position:relative; box-shadow:0 10px 22px rgba(0,0,0,.6);}
 #actions{display:flex; flex-wrap:wrap; gap:8px; justify-content:center; padding:6px 0 2px;}
-#takebackbar{display:none; align-items:center; justify-content:center; gap:10px; flex:none; background:#7a1620; color:#fff; border-radius:10px; padding:7px 10px; margin-top:4px; font-weight:700; font-size:14px;}
+#takebackbar{display:none; align-items:center; justify-content:center; gap:8px; flex:none; background:#7a1620; color:#fff; border-radius:10px; padding:4px 8px; margin-top:4px; font-weight:700; font-size:12.5px;}
 #takebackbar.on{display:flex;}
+#takebackbar span{white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;}
+#takebackbar .btn{padding:8px 14px; font-size:13.5px; white-space:nowrap;}
 #status{text-align:center; font-size:14px; min-height:42px; font-weight:600; padding:2px; margin-bottom:6px; flex:none;}
 #knockBtn{position:fixed; right:calc(16px + env(safe-area-inset-right)); bottom:calc(118px + env(safe-area-inset-bottom)); width:104px; height:104px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #ff6b6b, var(--red) 60%, #8f0a20); color:#fff; font-size:21px; font-weight:900; letter-spacing:1px; border:4px solid #ffb3ba; box-shadow:0 8px 22px rgba(0,0,0,.55); z-index:60; display:none;}
 #knockBtn.on{display:block; animation:kpulse 1s infinite;}
@@ -315,6 +334,7 @@ a{color:var(--gold);}
   <div id="topbar">
     <div class="round" id="roundLabel">ROUND 1 OF 7</div>
     <div style="display:flex; gap:6px;">
+      <button class="btn small" id="btnBoard">BOARD</button>
       <button class="btn small" id="btnHoldScores">SCORES</button>
       <button class="btn small" id="btnGameMenu">MENU</button>
     </div>
@@ -323,7 +343,7 @@ a{color:var(--gold);}
   <div id="seats"></div>
   <div id="coach"></div>
   <div id="boardwrap">
-    <div class="blabel">BOARD</div>
+    <div class="blabel">⤢ VIEW BOARD</div>
     <div id="board"></div>
     <button id="readyBtn">READY</button>
   </div>
@@ -337,7 +357,6 @@ a{color:var(--gold);}
   </div>
   <div id="actions"></div>
   <div id="takebackbar"><span>🤖 A bot is playing for you.</span><button class="btn gold" id="btnTakeback" type="button">TAKE BACK CONTROL</button></div>
-  <div id="selcount"><span id="selcountTxt"></span><button id="btnClearSel" type="button">✕ Clear</button></div>
   <div id="gametoast"></div>
   <div id="handwrap"><div id="hand"></div></div>
 </div>
@@ -437,7 +456,10 @@ a{color:var(--gold);}
   </div>
 </div>
 <div class="overlay" id="ovlPlays">
-  <div class="modal"><h2>Play this card where?</h2><div id="playsBody"></div><button class="btn big" id="btnCancelPlays">Cancel</button></div>
+  <div class="modal"><h2 id="playsTitle">Play this card where?</h2><div id="playsBody"></div><button class="btn big" id="btnCancelPlays">Cancel</button></div>
+</div>
+<div class="overlay" id="ovlBoard">
+  <div class="modal"><h2>🃏 The Board</h2><div id="boardBigBody"></div><button class="btn gold big" id="btnCloseBoard">CLOSE</button></div>
 </div>
 
 <script>
@@ -449,6 +471,7 @@ const rankLabel = r => RANK_LABEL[r] || String(r);
 const QUICK_PICKS = ["Nice knock!","That was MY card!","Too freaking bad","Sucks to suck","Bold move. Dumb, but bold.","Enjoy that penalty card.","Are you kidding me?!","Oh, come ON!","I'm not mad. I'm just disappointed.","Rigged. Absolutely rigged.","I hate it here.","Good game."];
 let ws = null, acct = null, view = null, recordsMode = 'single';
 let selected = new Set(), mutedSeats = new Set();
+let selOrder = []; // selected card ids in the order they were tapped (batch pile plays apply in this order)
 let lastKnocks = '', windowAnim = null, deferredInstall = null;
 let prevPhase = '';
 
@@ -543,8 +566,9 @@ function syncPauseOverlay() {
 function gameGoneNotice() {
   view = null;
   prevPhase = '';
-  selected.clear();
+  selected.clear(); selOrder = [];
   if (typeof bbSetScores === 'function') bbSetScores(false);
+  if (typeof bbSetBoard === 'function') bbSetBoard(false);
   $('connbanner').classList.remove('on');
   $('ovlPause').classList.remove('on');
   $('ovlRoundEnd').classList.remove('on');
@@ -573,10 +597,15 @@ function handle(m) {
   if (m.t === 'records') { acct = m.acct; refreshAdminBtn(); renderRecords(); }
   if (m.t === 'adminUsers') { renderAdminUsers(m); }
   if (m.t === 'transferCode') { $('transferOut').textContent = m.code; }
-  if (m.t === 'leftRoom') { view = null; $('connbanner').classList.remove('on'); $('ovlPause').classList.remove('on'); show('scr-menu'); }
-  if (m.t === 'booted') { view = null; $('connbanner').classList.remove('on'); $('ovlPause').classList.remove('on'); show('scr-menu'); alert(m.msg); }
+  if (m.t === 'leftRoom') { view = null; $('connbanner').classList.remove('on'); $('ovlPause').classList.remove('on'); if (typeof bbSetBoard === 'function') bbSetBoard(false); show('scr-menu'); }
+  if (m.t === 'booted') { view = null; $('connbanner').classList.remove('on'); $('ovlPause').classList.remove('on'); if (typeof bbSetBoard === 'function') bbSetBoard(false); show('scr-menu'); alert(m.msg); }
   if (m.t === 'notice') { alert(m.msg); }
-  if (m.t === 'plays') { renderPlays(m); }
+  if (m.t === 'plays') {
+    if (pendingBatch && pendingBatch.ids.includes(m.cardId)) {
+      pendingBatch.results[m.cardId] = m.plays;
+      if (pendingBatch.ids.every(id => pendingBatch.results[id])) { const pb = pendingBatch; pendingBatch = null; renderBatchPlays(pb); }
+    } else renderPlays(m);
+  }
   if (m.t === 'chat') { onChat(m); }
   if (m.t === 'state') { view = m.view; $('connbanner').classList.remove('on'); render(); }
 }
@@ -603,11 +632,18 @@ $('btnAdminUsers').onclick = () => send({ t: 'adminUsers' });
 $('btnCloseAdmin').onclick = () => $('ovlAdmin').classList.remove('on');
 function renderAdminUsers(m) {
   let html = '<p><b>' + m.total + '</b> registered account' + (m.total === 1 ? '' : 's') + '.</p>';
-  html += '<table class="scores"><tr><th>Screen name</th><th>Username</th><th class="n">Rank</th></tr>' +
-    m.users.map(u => '<tr><td>' + esc(u.screenName) + (u.inGame ? ' <span class="badge" style="background:#1d7a3a;color:#fff;">🎮 IN GAME</span>' : '') + '</td><td>' + esc(u.username) + '</td><td class="n">' + u.rank + '</td></tr>').join('') + '</table>';
+  html += '<table class="scores"><tr><th>Screen name</th><th>Username</th><th class="n">Rank</th><th></th></tr>' +
+    m.users.map(u => '<tr><td>' + esc(u.screenName) + (u.inGame ? ' <span class="badge" style="background:#1d7a3a;color:#fff;">🎮 IN GAME</span>' : '') + '</td><td>' + esc(u.username) + '</td><td class="n">' + u.rank + '</td><td class="n"><button class="btn small" onclick="adminSetRank(\'' + esc(u.username) + '\', ' + u.rank + ')">Set rank</button></td></tr>').join('') + '</table>';
   $('adminBody').innerHTML = html;
   $('ovlAdmin').classList.add('on');
 }
+window.adminSetRank = (username, current) => {
+  const v = prompt('Set rank for ' + username + ' (0–100):', String(current));
+  if (v === null) return;
+  const rank = Number(v);
+  if (!Number.isInteger(rank) || rank < 0 || rank > 100) { alert('Rank must be a whole number from 0 to 100.'); return; }
+  send({ t: 'adminSetRank', username, rank });
+};
 $('btnRecordsBack').onclick = () => show('scr-menu');
 $('tabSingle').onclick = () => { recordsMode = 'single'; renderRecords(); };
 $('tabMulti').onclick = () => { recordsMode = 'multi'; renderRecords(); };
@@ -708,6 +744,51 @@ function bbDiscardDead(g, you) {
   return !!(g.discardTop && !g.discardLive);
 }
 /* DEADCARD-END */
+/* STANDPILL-BEGIN — per-seat standing indicator: current place medal +
+   cumulative total (points are BAD — lowest total leads). Places use the
+   game's shared-placement rule: place = 1 + the number of totals strictly
+   lower, so tied players share the medal and the next finisher takes the
+   next unshared place. 1st 🥇, 2nd 🥈, 3rd 🥉, 4th shows "4th" text.
+   Hidden until at least one round has been scored (every seat's
+   roundScores is empty during Round 1). Extracted by scripts/test-board.js */
+function bbStanding(seats, i) {
+  if (!seats || !seats[i]) return '';
+  const scored = seats.some(s => ((s && s.roundScores) || []).length > 0);
+  if (!scored) return '';
+  const total = seats[i].total || 0;
+  const place = 1 + seats.filter(s => (s.total || 0) < total).length;
+  const medal = ['🥇', '🥈', '🥉'][place - 1];
+  return medal ? medal + total : place + 'th ' + total;
+}
+/* STANDPILL-END */
+/* BOARDGROW-BEGIN — the board is STABLE and GROW-ONLY. Its height is set
+   explicitly here in the render path: a fixed base height while empty,
+   growing to fit the piles' measured content height, capped at 48% of
+   the app height (beyond which the board scrolls internally). Within a
+   round the height is RATCHETED — it never shrinks, even if a re-render
+   measures less (a joker swap that wraps differently, a status change);
+   the ratchet resets when the round number changes. Nothing outside the
+   board (takeback bar, status text, selection) feeds into this height,
+   so the board's top edge — anchored under the seats — never moves.
+   Extracted by scripts/test-board.js */
+const BOARD_BASE_H = 140;
+let boardGrowRound = -1, boardGrowMax = 0;
+function bbBoardHeight(contentH, appH) {
+  const cap = Math.max(BOARD_BASE_H, Math.round((appH || 0) * 0.48));
+  return Math.max(BOARD_BASE_H, Math.min(contentH, cap));
+}
+function sizeBoard(g) {
+  const bw = $('boardwrap');
+  if (!bw || !g) return;
+  if (boardGrowRound !== g.round) { boardGrowRound = g.round; boardGrowMax = 0; }
+  const board = $('board');
+  const contentH = (board ? board.scrollHeight : 0) + 14; // wrap padding (12) + border (2)
+  const appH = window.innerHeight || 0;
+  let h = bbBoardHeight(contentH, appH);
+  if (h > boardGrowMax) boardGrowMax = h; else h = boardGrowMax; // ratchet: never shrink mid-round
+  bw.style.height = h + 'px';
+}
+/* BOARDGROW-END */
 function cardColor(c) {
   if (!c) return 'var(--cream)';
   if (c.joker) return 'var(--gold)';
@@ -734,7 +815,7 @@ function bbSelCountLabel(n) {
 /* SELMSG-END */
 function render() {
   if (!view) return;
-  if (view.phase === 'lobby') { $('ovlPause').classList.remove('on'); renderLobby(); return; }
+  if (view.phase === 'lobby') { $('ovlPause').classList.remove('on'); if (boardOn) bbSetBoard(false); renderLobby(); return; }
   if (view.inGame) { show('scr-game'); renderGame(); syncPauseOverlay(); }
 }
 function mySeat() { return view.game.seats[view.you]; }
@@ -746,16 +827,24 @@ function renderGame() {
   $('seats').innerHTML = '';
   g.seats.forEach((s, i) => {
     const el = document.createElement('div');
-    el.className = 'seat' + (g.turn === i && g.phase === 'turn' ? ' turn' : '');
+    // a seat with a registered knock in the currently open discard window
+    // keeps the green glow for as long as that window state persists; the
+    // next state (window resolved/expired) no longer lists the knock, so
+    // the glow removes itself. Flip-race knocks only shake (no window).
+    const glowKnock = g.phase === 'window' && g.window && g.window.knocks.includes(i);
+    el.className = 'seat' + (g.turn === i && g.phase === 'turn' ? ' turn' : '') + (glowKnock ? ' knocked' : '');
     el.id = 'seat' + i;
     let meta = '';
     if (s.rank !== null && s.rank !== undefined && !s.isBot) meta += '<span class="rankpill">RANK ' + s.rank + '</span>';
     meta += '<span>🂠 ' + s.count + '</span>';
+    const pill = bbStanding(g.seats, i);
+    if (pill) meta += '<span class="standpill">' + pill + '</span>';
     meta += s.down ? '<span class="badge down">DOWN</span>' : '<span class="badge notdown">NOT DOWN</span>';
     if (!s.connected && !s.isBot) meta += '<span class="badge" style="background:#7a1620;color:#fff;">AWAY</span>';
     if (g.dealer === i) meta += '<span class="badge" style="background:var(--gold);color:var(--ink);">DEALER</span>';
     if (view.mode === 'multi' && view.public && i !== view.you) meta += '<button class="btn small" style="padding:2px 7px;" onclick="toggleMute(' + i + ')">' + (mutedSeats.has(i) ? '🔊' : '🔇') + '</button>';
     el.innerHTML = '<div class="bubble" id="bubble' + i + '"></div><div class="nm">' + esc(s.name) + (s.tag ? ' <span class="muted">' + s.tag + '</span>' : '') + '</div><div class="meta">' + meta + '</div>';
+    if (glowKnock) { const kh = document.createElement('span'); kh.className = 'knockhand'; kh.textContent = '✊'; el.appendChild(kh); }
     $('seats').appendChild(el);
   });
   // inactivity substitution: while a bot drives my seat, offer it back
@@ -785,6 +874,8 @@ function renderGame() {
       board.appendChild(grp);
     });
   }
+  sizeBoard(g); // grow-only board: set the explicit height from the content just rendered
+  if (boardOn) renderBoardBig(); // the open viewer tracks live state
   // deck & discard
   $('deckslot').innerHTML = ''; $('deckslot').appendChild(cardEl(null, { big: true }));
   $('deckcount').textContent = g.deckCount + ' cards';
@@ -845,11 +936,62 @@ function renderGame() {
   } else if (g.phase === 'roundEnd') renderRoundEnd(g);
   else if (g.phase === 'gameEnd') renderGameEnd(g);
 }
+/* ================= FULL-SCREEN BOARD VIEWER =================
+   A toggle, exactly like SCORES: the BOARD button in the top bar opens
+   the full-screen board and switches to HIDE BOARD; tapping the board
+   itself also opens it; the overlay's CLOSE (or HIDE BOARD) closes it.
+   All three drive the one bbSetBoard state, so the button label can
+   never disagree with the overlay. Purely a viewer — no game actions
+   inside — re-rendered from the current view on open and on every state
+   push while open (renderGame calls renderBoardBig when boardOn). */
+let boardOn = false;
+function bbSetBoard(on) {
+  boardOn = !!on;
+  if (boardOn) renderBoardBig();
+  $('ovlBoard').classList.toggle('on', boardOn);
+  $('btnBoard').textContent = boardOn ? 'HIDE BOARD' : 'BOARD';
+  $('btnBoard').classList.toggle('gold', boardOn);
+  $('topbar').classList.toggle('above', boardOn || scoresOn);
+  return boardOn;
+}
+function bbToggleBoard() { return bbSetBoard(!boardOn); }
+function renderBoardBig() {
+  const body = $('boardBigBody');
+  if (!body) return;
+  const g = view && view.game;
+  body.innerHTML = '';
+  if (!g || !g.piles.length) { body.innerHTML = '<p class="muted" style="color:#555;">No one is down yet — the board is empty.</p>'; return; }
+  const byOwner = {};
+  g.piles.forEach(p => { (byOwner[p.owner] = byOwner[p.owner] || []).push(p); });
+  Object.keys(byOwner).forEach(ownerIdx => {
+    const grp = document.createElement('div'); grp.className = 'pilegroup';
+    grp.innerHTML = '<div class="owner">' + esc(g.seats[ownerIdx].name) + '</div>';
+    const row = document.createElement('div'); row.className = 'piles';
+    byOwner[ownerIdx].forEach(p => {
+      const pile = document.createElement('div'); pile.className = 'pile ' + p.type;
+      p.entries.forEach(e => {
+        const cel = cardEl({ rank: e.rank, suit: e.suit, joker: e.joker, id: 0 }, { locked: e.joker && e.locked, moves: e.joker && p.type === 'run' && !e.locked && e.moves > 0 ? '↻ ' + e.moves + '/3' : '' });
+        pile.appendChild(cel);
+      });
+      row.appendChild(pile);
+    });
+    grp.appendChild(row);
+    body.appendChild(grp);
+  });
+}
+$('btnBoard').onclick = () => bbToggleBoard();
+$('btnCloseBoard').onclick = () => bbSetBoard(false);
+$('ovlBoard').addEventListener('click', e => { if (e.target === $('ovlBoard') && boardOn) bbSetBoard(false); });
+$('boardwrap').addEventListener('click', e => {
+  if (e.target.closest('#readyBtn')) return; // READY is a game action, not the viewer
+  if (!boardOn) bbSetBoard(true);
+});
 function renderHand(g) {
   const hand = $('hand');
   hand.innerHTML = '';
   const ids = new Set(g.myHand.map(c => c.id));
   selected.forEach(id => { if (!ids.has(id)) selected.delete(id); });
+  selOrder = selOrder.filter(id => selected.has(id));
   const mk = c => {
     const el = cardEl(c, { sel: selected.has(c.id) });
     attachCardGestures(el, c);
@@ -900,7 +1042,8 @@ function attachCardGestures(el, card) {
     const dx = e.clientX - dragInfo.x;
     el.classList.remove('dragging'); el.style.transform = '';
     if (!dragInfo.moved) {
-      if (selected.has(card.id)) selected.delete(card.id); else selected.add(card.id);
+      if (selected.has(card.id)) { selected.delete(card.id); selOrder = selOrder.filter(id => id !== card.id); }
+      else { selected.add(card.id); selOrder.push(card.id); }
       dragInfo = null;
       renderGame();
       maybeAskPlays();
@@ -963,12 +1106,6 @@ function statusMsg(g, me) {
 function btn(label, fn, cls) { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.innerHTML = label; b.onclick = fn; return b; }
 function renderActions(g, me) {
   $('status').textContent = statusMsg(g, me);
-  const scEl = $('selcount');
-  if (scEl) {
-    const inAction = g.phase === 'turn' && g.turn === view.you && g.stage === 'act';
-    if (inAction && selected.size > 0) { $('selcountTxt').textContent = '✓ ' + bbSelCountLabel(selected.size); scEl.classList.add('on'); }
-    else scEl.classList.remove('on');
-  }
   const A = $('actions'); A.innerHTML = '';
   $('readyBtn').classList.toggle('on', g.phase === 'arrange' && !me.ready);
   if (g.phase === 'arrange') {
@@ -984,10 +1121,17 @@ function renderActions(g, me) {
     } else if (g.stage === 'act') {
       if (!me.down && !g.laidThisTurn) A.appendChild(btn('LAY DOWN', onLayDownTap, 'gold'));
       if (me.down && g.playsLeft > 0) {
-        const hint = document.createElement('span'); hint.className = 'muted'; hint.style.alignSelf = 'center';
-        hint.textContent = 'Tap one card, then PLAY ON A PILE (' + g.playsLeft + ' left)';
-        A.appendChild(hint);
-        if (selected.size === 1) A.appendChild(btn('PLAY ON A PILE…', () => { const id = [...selected][0]; send({ t: 'act', a: 'playsFor', cardId: id }); }, 'gold'));
+        if (selected.size === 0) {
+          const hint = document.createElement('span'); hint.className = 'muted'; hint.style.alignSelf = 'center';
+          hint.textContent = 'Tap up to ' + g.playsLeft + ' card(s), then PLAY ON PILES';
+          A.appendChild(hint);
+        } else if (selected.size > g.playsLeft) {
+          const hint = document.createElement('span'); hint.className = 'muted'; hint.style.alignSelf = 'center';
+          hint.textContent = 'Only ' + g.playsLeft + ' pile play(s) left — unselect a card.';
+          A.appendChild(hint);
+        } else {
+          A.appendChild(btn(selected.size === 1 ? 'PLAY ON A PILE…' : 'PLAY ON PILES…', startPlaysFlow, 'gold'));
+        }
       }
       const dis = btn('DISCARD', () => {
         if (selected.size !== 1) {
@@ -1000,7 +1144,7 @@ function renderActions(g, me) {
           if (selected.size !== 1) { alert(bbDiscardRefusal(g.myHand.filter(c => selected.has(c.id)))); return; }
         }
         send({ t: 'act', a: 'discard', cardId: [...selected][0] });
-        selected.clear();
+        selected.clear(); selOrder = [];
         dis.disabled = true; // a fast second tap must not re-enter before the next state push
       }, 'danger');
       A.appendChild(dis);
@@ -1053,7 +1197,6 @@ function sortHand(by) {
   renderGame();
 }
 $('readyBtn').onclick = () => send({ t: 'ready' });
-$('btnClearSel').onclick = () => { selected.clear(); renderGame(); };
 $('knockBtn').onclick = () => {
   const g = view.game;
   if (g.phase === 'flip') send({ t: 'knock' });
@@ -1062,27 +1205,35 @@ $('knockBtn').onclick = () => {
     else send({ t: 'knock' });
   }
 };
-function maybeAskPlays() { /* plays are requested explicitly via the PLAY ON A PILE button */ }
+function maybeAskPlays() { /* plays are requested explicitly via the PLAY ON A PILE(S) button */ }
+/* Human-readable options for one legal play descriptor (shared by the
+   single-card flow and the batch flow). A run-replace expands to one
+   option per legal joker landing spot. */
+function playLabels(g, p) {
+  const pile = g.piles.find(x => x.id === p.pileId);
+  if (!pile) return [];
+  const owner = g.seats[pile.owner].name;
+  const pileDesc = pile.type === 'set' ? 'set of ' + rankLabel(pile.rank) + 's' : ('run of ' + SUIT_GLYPH[pile.suit]);
+  const labels = [];
+  if (p.kind === 'set-add') labels.push({ label: 'Add to ' + owner + "'s " + pileDesc, play: p });
+  if (p.kind === 'run-extend') labels.push({ label: 'Extend ' + owner + "'s " + pileDesc + ' at ' + rankLabel(p.as === 14 ? 1 : p.as) + (p.as === 14 ? ' (high ace)' : ''), play: p });
+  if (p.kind === 'run-replace') {
+    (p.jokerNewAsOptions || []).forEach(nas => labels.push({ label: 'Replace the joker on ' + owner + "'s " + pileDesc + ' — joker moves to ' + rankLabel(nas === 14 ? 1 : nas), play: { ...p, jokerNewAs: nas } }));
+  }
+  return labels;
+}
 function renderPlays(m) {
   const g = view.game;
   const body = $('playsBody');
+  $('playsTitle').textContent = 'Play this card where?';
   if (!m.plays.length) { body.innerHTML = '<p>That card does not play on any pile right now.</p>'; }
   else {
     body.innerHTML = '';
     m.plays.forEach(p => {
-      const pile = g.piles.find(x => x.id === p.pileId);
-      const owner = pile ? g.seats[pile.owner].name : '';
-      const pileDesc = pile.type === 'set' ? 'set of ' + rankLabel(pile.rank) + 's' : pile.suitName || ('run of ' + SUIT_GLYPH[pile.suit]);
-      let labels = [];
-      if (p.kind === 'set-add') labels.push({ label: 'Add to ' + owner + "'s " + pileDesc, play: p });
-      if (p.kind === 'run-extend') labels.push({ label: 'Extend ' + owner + "'s " + pileDesc + ' at ' + rankLabel(p.as === 14 ? 1 : p.as) + (p.as === 14 ? ' (high ace)' : ''), play: p });
-      if (p.kind === 'run-replace') {
-        (p.jokerNewAsOptions || []).forEach(nas => labels.push({ label: 'Replace the joker on ' + owner + "'s " + pileDesc + ' — joker moves to ' + rankLabel(nas === 14 ? 1 : nas), play: { ...p, jokerNewAs: nas } }));
-      }
-      labels.forEach(({ label, play }) => {
+      playLabels(g, p).forEach(({ label, play }) => {
         const b = btn(label, () => {
           send({ t: 'act', a: 'pilePlay', play });
-          selected.clear();
+          selected.clear(); selOrder = [];
           $('ovlPlays').classList.remove('on');
         }, 'big');
         body.appendChild(b);
@@ -1090,6 +1241,78 @@ function renderPlays(m) {
     });
   }
   $('ovlPlays').classList.add('on');
+}
+/* ============ BATCH PILE PLAYS ============
+   Select 1..playsLeft cards, tap PLAY ON PILES…, and the modal handles
+   the whole group: for each card (in selection order) its legal plays
+   are listed — a card with exactly one is pre-chosen, a card with none
+   is marked and left out — then one CONFIRM PLAYS sends the ordered
+   list and the server applies it all-or-nothing. A single selected card
+   keeps the original one-card flow. */
+let pendingBatch = null; // { ids:[...], results:{ cardId: [plays] } } while playsFor replies stream in
+let batchChoice = {};    // cardId -> chosen play descriptor
+function startPlaysFlow() {
+  const g = view.game;
+  const ids = selOrder.filter(id => selected.has(id));
+  g.myHand.forEach(c => { if (selected.has(c.id) && !ids.includes(c.id)) ids.push(c.id); });
+  if (!ids.length) return;
+  if (ids.length === 1) { send({ t: 'act', a: 'playsFor', cardId: ids[0] }); return; }
+  pendingBatch = { ids, results: {} };
+  ids.forEach(id => send({ t: 'act', a: 'playsFor', cardId: id }));
+}
+function renderBatchPlays(pb) {
+  const g = view.game;
+  const body = $('playsBody');
+  $('playsTitle').textContent = 'Play these cards where?';
+  body.innerHTML = '';
+  batchChoice = {};
+  const sections = pb.ids.map(cardId => {
+    const card = g.myHand.find(c => c.id === cardId);
+    const opts = [];
+    (pb.results[cardId] || []).forEach(p => playLabels(g, p).forEach(l => opts.push(l)));
+    if (opts.length === 1) batchChoice[cardId] = opts[0].play; // exactly one legal play: pre-chosen
+    return { cardId, card, opts };
+  });
+  sections.forEach(({ cardId, card, opts }) => {
+    const head = document.createElement('h3');
+    head.textContent = bbCardName(card);
+    body.appendChild(head);
+    if (!opts.length) {
+      const note = document.createElement('p');
+      note.textContent = 'No legal play for this card right now — it will be left out of this batch.';
+      body.appendChild(note);
+      return;
+    }
+    opts.forEach(({ label, play }) => {
+      const b = btn(label, () => {
+        batchChoice[cardId] = play;
+        body.querySelectorAll('[data-batch="' + cardId + '"]').forEach(x => x.classList.remove('gold'));
+        b.classList.add('gold');
+        syncBatchConfirm(sections);
+      }, 'big');
+      b.dataset.batch = cardId;
+      if (batchChoice[cardId] === play) b.classList.add('gold');
+      body.appendChild(b);
+    });
+  });
+  const confirm = btn('CONFIRM PLAYS', () => {
+    const plays = pb.ids.filter(id => batchChoice[id]).map(id => batchChoice[id]);
+    if (!plays.length) { $('ovlPlays').classList.remove('on'); return; }
+    send({ t: 'act', a: 'pilePlays', plays });
+    // the modal closes on send; on success the next state push prunes the
+    // played cards (and the selection) from the hand, and on a server
+    // refusal the error toast explains while the selection stays put
+    $('ovlPlays').classList.remove('on');
+  }, 'gold big');
+  confirm.id = 'btnConfirmPlays';
+  body.appendChild(confirm);
+  syncBatchConfirm(sections);
+  $('ovlPlays').classList.add('on');
+}
+function syncBatchConfirm(sections) {
+  const c = $('btnConfirmPlays');
+  if (!c) return;
+  c.disabled = !sections.every(s => !s.opts.length || batchChoice[s.cardId]);
 }
 $('btnCancelPlays').onclick = () => $('ovlPlays').classList.remove('on');
 
@@ -1222,7 +1445,7 @@ function onLayDownTap() {
   const byId = new Map(g.myHand.map(c => [c.id, c]));
   const confirmLaydown = opt => {
     send({ t: 'act', a: 'laydown', groups: opt.groups.map(gr => ({ type: gr.type, cardIds: gr.cardIds, assign: gr.assign })) });
-    selected.clear();
+    selected.clear(); selOrder = [];
     $('ovlArrange').classList.remove('on');
   };
   options.forEach(opt => {

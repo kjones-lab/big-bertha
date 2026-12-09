@@ -118,11 +118,14 @@ check('unselected joker has no .sel class and no badge', !plainJoker.classList.c
 const selRule = (html.match(/\.card\.sel\{[^}]*\}/) || [''])[0];
 check('.card.sel outline is high-contrast cyan, not gold', selRule.includes('#00e0ff') && !selRule.includes('var(--gold)'), selRule);
 check('.selbadge style exists', /\.selbadge\{/.test(html));
-check('selcount label element exists in the game screen', html.includes('id="selcount"'));
-check('selcount is driven from renderActions', html.includes("bbSelCountLabel(selected.size)"));
+check('selcount row is REMOVED from the game screen (testers: it ate board space)',
+  !html.includes('id="selcount"') && !html.includes('id="selcountTxt"') && !html.includes('id="btnClearSel"'));
+check('renderActions no longer drives a selection-count row', !html.includes('selcount'));
+check('the per-card selection visuals stay: cyan outline + ✓ badge classes intact',
+  html.includes('.card.sel{') && html.includes('.selbadge{'));
 check('old uninformative discard alert is gone', !html.includes('Select exactly one card to discard.'));
-check('client marker bumped', html.includes('bertha-client: select-laydown-v14-pause'));
-check('service-worker cache bumped to bertha-shell-v15', sw.includes("const CACHE = 'bertha-shell-v15';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v15-testflight'));
+check('service-worker cache bumped to bertha-shell-v16', sw.includes("const CACHE = 'bertha-shell-v16';"));
 
 /* ---- self-heal + gesture hardening (source assertions) ---- */
 const pruneCount = html.split('selected.forEach(id => { if (!ids.has(id)) selected.delete(id); });').length - 1;
@@ -176,14 +179,10 @@ check('decisive drag (65px) reorders via sort, selection untouched',
   gSelected.size === 0 && gSend.length === 1 && gSend[0].a === 'sort',
   JSON.stringify(gSend));
 
-/* 11. The ✕ Clear escape hatch: present in the selcount row, wired to
-       empty the selection in one tap. */
-check('Clear control lives in the selection-count row',
-  html.indexOf('id="selcount"') > -1 &&
-  html.indexOf('id="selcount"') < html.indexOf('id="btnClearSel"') &&
-  html.indexOf('id="btnClearSel"') < html.indexOf('id="handwrap"'));
-check('Clear control empties the selection and re-renders',
-  html.includes("$('btnClearSel').onclick = () => { selected.clear(); renderGame(); };"));
+/* 11. The ✕ Clear escape hatch is GONE with the selcount row (Item 5):
+       unselecting is done by tapping the selected cards again — gesture
+       checks 8/9 above prove the set can always be brought back down. */
+check('no Clear control remains anywhere', !html.includes('btnClearSel') && !html.includes('Clear</button>'));
 
 /* ---- SUITSEQ: Sort-by-Suit alternates colors (H, C, D, S base) ----
    Extracts the REAL bbSuitSequence/bbSuitOrderFor from the page and

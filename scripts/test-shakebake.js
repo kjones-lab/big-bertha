@@ -49,6 +49,7 @@ const snapBlock = sliceBetween(serverSrc, 'function snapshotGame', 'function rem
 const prelude = `
   function broadcastRoom() {}
   function later() { return 0; }
+  const FLIP_BEAT_MS = 1200, BOT_FLIP_MIN_MS = 2800, BOT_FLIP_MAX_MS = 4500, BOT_MINE_MIN_MS = 2200, BOT_MINE_MAX_MS = 3500, BOT_KNOCK_MIN_MS = 1800, BOT_KNOCK_MAX_MS = 4200;
   const R = (a, b) => a;
   function seatBotControlled() { return false; }
   function clearIdleTimer() {}
@@ -210,7 +211,10 @@ function makeGame(seat0Hand) {
   doFlip(g);
   check('(j1) flip shows in the readout as kind=flip with no taker',
     g.phase === 'flip' && g.lastDiscard && g.lastDiscard.id === 902 && g.lastDiscardKind === 'flip' && g.lastDiscardTaker === null && g.flipId === 902);
-  // (j2) the flip-race winner is credited as the taker
+  // (j2) the flip-race winner is credited as the taker. doFlip arms the
+  // reveal beat (Item 6 pacing); this harness's later() is a no-op, so
+  // stage the beat as elapsed — the knock lands after it, as in play.
+  g.flipBeat = false;
   flipKnock(g, 2);
   check('(j2) flip-knock winner is the readout taker', g.lastDiscardTaker === 2 && g.lastDiscardKind === 'flip');
 }
@@ -346,8 +350,8 @@ check('client renders the Taken-by line', html.includes("g.lastDiscardTaker ? 'T
   check('FIX B: status sits directly above the deck/discard row in flow', order[0] > 0 && order[1] > order[0]);
 }
 
-check('client marker bumped', html.includes('bertha-client: select-laydown-v14-pause'));
-check('service-worker cache bumped to bertha-shell-v15', sw.includes("const CACHE = 'bertha-shell-v15';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v15-testflight'));
+check('service-worker cache bumped to bertha-shell-v16', sw.includes("const CACHE = 'bertha-shell-v16';"));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL PASS');
 process.exit(failures ? 1 : 0);

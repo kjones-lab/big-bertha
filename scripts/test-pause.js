@@ -80,7 +80,7 @@ check('pause overlay element exists with the pause symbol and a continue button'
 check('pause overlay rides above the other overlays', /#ovlPause\{z-index:130;\}/.test(html));
 check('continue button sends the resume action', html.includes("$('btnResumeGame').onclick = () => { send({ t: 'resume' }); };"));
 check('render() syncs the pause overlay on game states', html.includes("if (view.inGame) { show('scr-game'); renderGame(); syncPauseOverlay(); }"));
-check('render() clears the pause overlay on the lobby', html.includes("if (view.phase === 'lobby') { $('ovlPause').classList.remove('on'); renderLobby(); return; }"));
+check('render() clears the pause overlay on the lobby', html.includes("if (view.phase === 'lobby') { $('ovlPause').classList.remove('on'); if (boardOn) bbSetBoard(false); renderLobby(); return; }"));
 
 /* ================= 2. Server unit pieces ================= */
 check('idle window is a named constant from BERTHA_IDLE_MS with a 30000 default',

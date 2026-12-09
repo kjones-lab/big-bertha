@@ -317,7 +317,7 @@ function pickBotNames(n, taken) {
 function makeSeat(opts) {
   return {
     acct: opts.acct || null, name: opts.name, isBot: !!opts.isBot,
-    ws: null, connected: !!opts.isBot, quit: false, dropped: false, rematch: false,
+    ws: null, connected: !!opts.isBot, quit: false, dropped: false, rematch: false, disconnectedAt: 0,
     lastInteract: 0, idleTimer: null, bootTimer: null, substituted: false, booted: false, penaltyApplied: false,
     hand: [], down: false, ready: false, total: 0, roundScores: [], jokersUsed: 0, nextFlag: false,
   };
@@ -329,7 +329,7 @@ function makeSeat(opts) {
    solo room a drop pauses the game instead of substituting. */
 function seatBotControlled(seat) { return seat.isBot || seat.quit || !!seat.substituted || !!seat.booted; }
 function makeRoom(code, isPublic, mode) {
-  return { code, public: !!isPublic, mode: mode || 'multi', phase: 'lobby', seats: [], hostSeat: 0, game: null, chat: [], createdAt: Date.now() };
+  return { code, public: !!isPublic, mode: mode || 'multi', phase: 'lobby', seats: [], hostSeat: 0, game: null, chat: [], createdAt: Date.now(), reapTimer: null };
 }
 function boardPiles(game) {
   const piles = [];
@@ -385,6 +385,29 @@ const R = (a, b) => a + Math.random() * (b - a);
    clearGameTimers / pause. Both durations are env-overridable. */
 const IDLE_MS = Math.max(0, Number(process.env.BERTHA_IDLE_MS) || 30000);
 const BOOT_MS = Math.max(0, Number(process.env.BERTHA_BOOT_MS) || 180000);
+/* Flip-race and knock-window pacing (family test flight: the computer
+   snatched the flip before humans could even register the card, and bot
+   MINE!/knock reactions were too fast). After the flip card is revealed
+   there is a reveal beat (FLIP_BEAT_MS) during which NO knock — human or
+   bot — is accepted; bot flip-knocks then land a random
+   BOT_FLIP_MIN..MAX_MS after the beat. In the knock window, bot MINE!
+   lands BOT_MINE_MIN..MAX_MS after the window opens and bot knocks
+   register BOT_KNOCK_MIN..MAX_MS after it (both clamped to land before
+   the 5s window expires). Human timing is unchanged. All values are
+   env-overridable for tests. */
+const FLIP_BEAT_MS = Math.max(0, Number(process.env.BERTHA_FLIP_BEAT_MS) || 1200);
+const BOT_FLIP_MIN_MS = Math.max(0, Number(process.env.BERTHA_BOT_FLIP_MIN_MS) || 2800);
+const BOT_FLIP_MAX_MS = Math.max(BOT_FLIP_MIN_MS, Number(process.env.BERTHA_BOT_FLIP_MAX_MS) || 4500);
+const BOT_MINE_MIN_MS = Math.max(0, Number(process.env.BERTHA_BOT_MINE_MIN_MS) || 2200);
+const BOT_MINE_MAX_MS = Math.max(BOT_MINE_MIN_MS, Number(process.env.BERTHA_BOT_MINE_MAX_MS) || 3500);
+const BOT_KNOCK_MIN_MS = Math.max(0, Number(process.env.BERTHA_BOT_KNOCK_MIN_MS) || 1800);
+const BOT_KNOCK_MAX_MS = Math.max(BOT_KNOCK_MIN_MS, Number(process.env.BERTHA_BOT_KNOCK_MAX_MS) || 4200);
+/* Lobby lifetime: a lobby seat survives its socket. A host who creates a
+   room, copies the code, and switches to his texts to invite people must
+   find his room — same code, same host seat — when he comes back. A
+   lobby room is only reaped once EVERY human seat has been disconnected
+   for this long (or when everyone explicitly leaves). */
+const LOBBY_REAP_MS = Math.max(0, Number(process.env.BERTHA_LOBBY_REAP_MS) || 30 * 60 * 1000);
 function roomHumanCount(room) { return room.seats.filter(s => s && !s.isBot && s.acct).length; }
 function clearIdleTimer(seat) {
   if (seat && seat.idleTimer) { clearTimeout(seat.idleTimer); seat.idleTimer = null; }
@@ -528,7 +551,7 @@ function resumeGame(game) {
 function newGame(room) {
   const game = {
     room, mode: room.mode, round: 1, dealer: crypto.randomInt(4), phase: 'arrange',
-    seats: room.seats, deck: [], discardPile: [], lastDiscard: null, lastDiscardTaker: null, lastDiscardKind: null, flipId: null, flipCard: null, liveDiscardId: null,
+    seats: room.seats, deck: [], discardPile: [], lastDiscard: null, lastDiscardTaker: null, lastDiscardKind: null, flipId: null, flipCard: null, liveDiscardId: null, flipBeat: false,
     turn: -1, stage: null, playsLeft: 0, laidThisTurn: false, drawnId: null, drawnFromPile: false, mustDeck: false,
     window: null, outSeat: -1, timers: [], paused: false, track: { takes: {}, knockInterest: {}, discards: [] },
     snapshots: [], ended: false,
@@ -598,13 +621,17 @@ function doFlip(game) {
   broadcastRoom(game.room);
   kickFlip(game);
 }
-/* (Re)arm the flip phase: bot flip-race decisions plus the no-knock
-   timeout. Used by doFlip and by resumeGame — game timers do not survive
-   a pause, so a resumed flip phase needs its drivers re-kicked. */
+/* (Re)arm the flip phase: the reveal beat, bot flip-race decisions, and
+   the no-knock timeout. Used by doFlip and by resumeGame — game timers
+   do not survive a pause, so a resumed flip phase needs its drivers
+   re-kicked (the beat is re-armed too, so a resumed race also gives the
+   table a moment to see the card). The beat-clearing timer is armed
+   LAST so the no-knock timeout keeps its slot in the timer queue. */
 function kickFlip(game) {
+  game.flipBeat = true; // no knock of any kind is accepted during the beat
   game.seats.forEach((s, i) => {
     if (!seatBotControlled(s)) return; // human-driven seats knock for themselves
-    later(game, R(500, 2900), () => {
+    later(game, FLIP_BEAT_MS + R(BOT_FLIP_MIN_MS, BOT_FLIP_MAX_MS), () => {
       if (game.phase !== 'flip') return;
       if (!seatBotControlled(s)) return; // reclaimed since the race was armed
       if (assessClaim(game, i, game.flipCard, 'flip')) flipKnock(game, i);
@@ -620,9 +647,11 @@ function kickFlip(game) {
     beginTurn(game, first, { canTakeFlip: fc });
     broadcastRoom(game.room);
   });
+  later(game, FLIP_BEAT_MS, () => { game.flipBeat = false; });
 }
 function flipKnock(game, seatIdx) {
   if (game.phase !== 'flip') return;
+  if (game.flipBeat) return; // reveal beat: a knock now is ignored, not queued
   const s = game.seats[seatIdx];
   const c = game.flipCard; game.flipCard = null;
   s.hand.push(c);
@@ -678,13 +707,16 @@ function kickWindow(game) {
   game.seats.forEach((s, i) => {
     if (i === discarder || !seatBotControlled(s)) return;
     if (i === w.nextSeat) {
-      later(game, R(800, 2000), () => {
+      // human-slow MINE!: the bot "notices" the card well after the
+      // window opens; clamped so the decision still lands before the
+      // 5-second window expires and the resolution timer fires
+      later(game, Math.min(R(BOT_MINE_MIN_MS, BOT_MINE_MAX_MS), 4400), () => {
         if (!game.window || game.window.resolved) return;
         if (!seatBotControlled(s)) return; // reclaimed since the window opened
         if (assessClaim(game, i, card, 'mine')) resolveMine(game, i);
       });
     } else if (!s.down) {
-      later(game, R(700, 4000), () => {
+      later(game, Math.min(R(BOT_KNOCK_MIN_MS, BOT_KNOCK_MAX_MS), 4600), () => {
         if (!game.window || game.window.resolved) return;
         if (!seatBotControlled(s)) return;
         if (assessClaim(game, i, card, 'knock')) registerKnock(game, i);
@@ -928,6 +960,45 @@ function applyPilePlay(game, seatIdx, play) {
   }
   game.playsLeft--;
   if (!s.hand.length) { endRound(game, seatIdx); }
+  return true;
+}
+/* Batch pile plays: apply an ordered list of single-play descriptors
+   (same shape as applyPilePlay's) against the EVOLVING board — plays
+   interact, so each is validated at its own step (two cards can chain
+   onto the same run; a joker replacement can reshape a run before the
+   next card lands). ALL-OR-NOTHING: the board, hand, playsLeft and
+   jokersUsed are snapshotted first and restored if any step is illegal,
+   so a failed batch changes nothing at all. Lists longer than
+   playsLeft, lists with duplicate cards, and cards not in hand are
+   rejected up front. (With unique in-hand cards, the hand can only
+   empty on the FINAL play, so endRound can never fire mid-batch and
+   then need undoing; phase/totals are snapshotted anyway for safety.) */
+function applyPilePlays(game, seatIdx, playsInput) {
+  const s = game.seats[seatIdx];
+  if (game.phase !== 'turn' || game.turn !== seatIdx || game.stage !== 'act') return false;
+  if (!s.down || game.laidThisTurn) return false;
+  if (!Array.isArray(playsInput) || !playsInput.length || playsInput.length > game.playsLeft) return false;
+  const ids = playsInput.map(p => p && p.cardId);
+  if (ids.some(id => id == null) || new Set(ids).size !== ids.length) return false;
+  if (!ids.every(id => s.hand.some(c => c.id === id))) return false;
+  const pileSnap = game.seats.map(seat => (seat.piles || []).map(p => p.entries.slice()));
+  const handSnap = s.hand.slice();
+  const playsSnap = game.playsLeft, jokersSnap = s.jokersUsed;
+  const phaseSnap = game.phase, outSnap = game.outSeat;
+  const totalsSnap = game.seats.map(seat => seat.total);
+  const scoresSnap = game.seats.map(seat => (seat.roundScores || []).slice());
+  for (const play of playsInput) {
+    if (!applyPilePlay(game, seatIdx, play)) {
+      game.seats.forEach((seat, si) => (seat.piles || []).forEach((p, pi) => { p.entries = pileSnap[si][pi]; }));
+      s.hand = handSnap;
+      game.playsLeft = playsSnap;
+      s.jokersUsed = jokersSnap;
+      game.phase = phaseSnap;
+      game.outSeat = outSnap;
+      game.seats.forEach((seat, si) => { seat.total = totalsSnap[si]; seat.roundScores = scoresSnap[si]; });
+      return false;
+    }
+  }
   return true;
 }
 
@@ -1340,13 +1411,31 @@ function restoreSnapshot(game) {
 }
 
 /* ---------------- Lobby helpers ---------------- */
+/* A lobby room is reapable only when every human seat in it is
+   disconnected (bots are always "connected" and never count). While at
+   least one human is present — or any seat is still reserved for a
+   human who might come back within the grace — the room lives. */
+function lobbyAllHumansAway(room) {
+  return room.phase === 'lobby' && room.seats.some(s => !s.isBot && s.acct) && !room.seats.some(s => !s.isBot && s.connected);
+}
+function refreshLobbyReap(room) {
+  if (room.reapTimer) { clearTimeout(room.reapTimer); room.reapTimer = null; }
+  if (!lobbyAllHumansAway(room)) return;
+  room.reapTimer = setTimeout(() => {
+    room.reapTimer = null;
+    if (lobbyAllHumansAway(room) && rooms.get(room.code) === room) destroyRoom(room);
+  }, LOBBY_REAP_MS);
+  if (room.reapTimer.unref) room.reapTimer.unref();
+}
 function removeSeatFromLobby(room, idx) {
   const s = room.seats[idx];
   if (s && s.acct) acctRoom.delete(s.acct);
   room.seats.splice(idx, 1);
   if (room.hostSeat >= room.seats.length) room.hostSeat = 0;
+  refreshLobbyReap(room);
 }
 function destroyRoom(room) {
+  if (room.reapTimer) { clearTimeout(room.reapTimer); room.reapTimer = null; }
   if (room.game) clearGameTimers(room.game);
   room.seats.forEach(s => { clearAwayTimers(s); if (s && s.acct) acctRoom.delete(s.acct); });
   if (room.code) rooms.delete(room.code);
@@ -1359,7 +1448,11 @@ function fillBots(room) {
 }
 function joinRoomSeat(room, acct, ws) {
   let idx = room.seats.findIndex(s => s.acct === acct.username);
-  if (idx >= 0 && !room.seats[idx].booted) { room.seats[idx].ws = ws; room.seats[idx].connected = true; return idx; }
+  if (idx >= 0 && !room.seats[idx].booted) {
+    room.seats[idx].ws = ws; room.seats[idx].connected = true; room.seats[idx].disconnectedAt = 0;
+    refreshLobbyReap(room); // a human is back: the room is no longer reapable
+    return idx;
+  }
   // a booted seat is gone for good: fall through to the lobby check,
   // which refuses mid-game, so the account lands back on the menu
   if (room.phase !== 'lobby' || room.seats.length >= 4) return -1;
@@ -1414,8 +1507,14 @@ function onDisconnect(conn) {
   if (seat.ws !== conn.ws) return;
   seat.ws = null;
   if (room.phase === 'lobby') {
-    removeSeatFromLobby(room, idx);
-    if (!room.seats.some(s => !s.isBot)) { destroyRoom(room); return; }
+    // LOBBY seats survive the socket: the seat stays reserved for its
+    // account (marked disconnected), the account->room mapping persists,
+    // and the room is only reaped after every human seat has been gone
+    // for LOBBY_REAP_MS (see refreshLobbyReap). Explicit Leave/Quit goes
+    // through leaveCurrentRoom and still frees the seat immediately.
+    seat.connected = false;
+    seat.disconnectedAt = Date.now();
+    refreshLobbyReap(room);
     broadcastRoom(room);
     return;
   }
@@ -1491,6 +1590,8 @@ function handleMsg(conn, m) {
         room.seats[idx].ws = ws;
         const wasConnected = room.seats[idx].connected;
         room.seats[idx].connected = true;
+        room.seats[idx].disconnectedAt = 0;
+        refreshLobbyReap(room);
         // reconnecting alone does NOT reclaim a substituted seat — only
         // an interaction (or TAKE BACK CONTROL) does; see noteInteraction
         send(ws, { t: 'state', view: viewFor(room, idx) });
@@ -1515,6 +1616,23 @@ function handleMsg(conn, m) {
     // server-enforced: non-admin accounts are rejected here, not just in the UI.
     // Only username + screen name + rank are ever exposed — never tokens.
     if (!isAdmin(acct)) { send(ws, { t: 'error', msg: 'Admin only.' }); return; }
+    const users = Object.values(store.accounts)
+      .map(a => ({ username: a.username, screenName: a.screenName, rank: a.rank, inGame: accountInGame(a.username) }))
+      .sort((a, b) => a.screenName.localeCompare(b.screenName));
+    send(ws, { t: 'adminUsers', total: users.length, users });
+    return;
+  }
+  if (m.t === 'adminSetRank') {
+    // same server-side gate as the users list; rank is an integer 0..100
+    if (!isAdmin(acct)) { send(ws, { t: 'error', msg: 'Admin only.' }); return; }
+    const target = store.accounts[String(m.username || '')];
+    const rank = Number(m.rank);
+    if (!target || !Number.isInteger(rank) || rank < 0 || rank > 100) {
+      send(ws, { t: 'error', msg: 'Rank must be a whole number from 0 to 100.' });
+      return;
+    }
+    target.rank = rank;
+    saveStore();
     const users = Object.values(store.accounts)
       .map(a => ({ username: a.username, screenName: a.screenName, rank: a.rank, inGame: accountInGame(a.username) }))
       .sort((a, b) => a.screenName.localeCompare(b.screenName));
@@ -1629,7 +1747,7 @@ function handleMsg(conn, m) {
       if (m.a === 'addBots' && isHost) { fillBots(room); broadcastRoom(room); }
       if (m.a === 'kick' && isHost && Number.isInteger(m.seat) && m.seat !== myIdx) {
         const s = room.seats[m.seat];
-        if (s) { if (s.ws) send(s.ws, { t: 'leftRoom', kicked: true }); if (s.acct) acctRoom.delete(s.acct); room.seats.splice(m.seat, 1); broadcastRoom(room); }
+        if (s) { if (s.ws) send(s.ws, { t: 'leftRoom', kicked: true }); if (s.acct) acctRoom.delete(s.acct); room.seats.splice(m.seat, 1); refreshLobbyReap(room); broadcastRoom(room); }
       }
       if (m.a === 'start' && isHost && room.seats.length === 4) { startGame(room); }
     }
@@ -1685,6 +1803,7 @@ function handleMsg(conn, m) {
     clearGameTimers(game);
     room.game = null; room.phase = 'lobby';
     room.seats.forEach(s => { s.hand = []; s.down = false; s.piles = []; s.total = 0; s.roundScores = []; s.rematch = false; });
+    refreshLobbyReap(room); // back in the lobby: the away-grace applies again
     broadcastRoom(room);
     return;
   }
@@ -1714,6 +1833,10 @@ function handleMsg(conn, m) {
   }
   if (m.a === 'pilePlay') {
     if (applyPilePlay(game, myIdx, m.play || {})) broadcastRoom(room); else send(ws, { t: 'error', msg: 'That pile play is not legal.' });
+    return;
+  }
+  if (m.a === 'pilePlays') {
+    if (applyPilePlays(game, myIdx, m.plays)) broadcastRoom(room); else send(ws, { t: 'error', msg: 'Those pile plays do not work together — nothing was played.' });
     return;
   }
   if (m.a === 'discard') {

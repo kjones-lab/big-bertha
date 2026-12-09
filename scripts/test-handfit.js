@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-/* Automated checks for the hand-clipping fix: the player's hand was pushed
-   off the bottom of the screen because #boardwrap had a 170px min-height
-   floor inside a fixed-height flex column — when the fixed rows plus that
-   floor exceeded the viewport, the LAST item (the hand) overflowed.
-   The fix makes the board the shock absorber (flex:1 + min-height:0 +
-   internal scrolling), pins every fixed row to flex:none, and gives the
-   hand bottom safe-area clearance. Geometric proof lives in
-   scripts/geometry-handfit.js (Playwright); this suite pins the CSS rules.
-   Run: node scripts/test-handfit.js  (exit 1 on any failure) */
+/* Automated checks for the hand-clipping fix and its successors: the
+   player's hand was pushed off the bottom of the screen because
+   #boardwrap had a 170px min-height floor inside a fixed-height flex
+   column — when the fixed rows plus that floor exceeded the viewport,
+   the LAST item (the hand) overflowed. The board is now STABLE and
+   GROW-ONLY (height set explicitly by sizeBoard in the render path;
+   geometric proof in scripts/geometry-board.js), every row is flex:none,
+   and the hand keeps its bottom safe-area clearance. This suite pins the
+   CSS rules. Run: node scripts/test-handfit.js  (exit 1 on any failure) */
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -27,15 +27,15 @@ function rule(selectorRe) {
 }
 
 const boardRule = rule(/#boardwrap\{[^}]*\}/);
-check('#boardwrap is flex:1 with min-height:0 (yields space, no floor)',
-  boardRule.includes('flex:1') && boardRule.includes('min-height:0'), boardRule);
-check('#boardwrap keeps internal scrolling (overflow-y:auto)',
+check('#boardwrap is flex:none — no longer the flex shock absorber (grow-only board: height set by sizeBoard)',
+  boardRule.includes('flex:none') && !boardRule.includes('flex:1') && !boardRule.includes('min-height:0'), boardRule);
+check('#boardwrap keeps internal scrolling (overflow-y:auto) for the beyond-cap state',
   boardRule.includes('overflow-y:auto'));
 check('#boardwrap no longer has the 170px floor', !boardRule.includes('min-height:170px'));
 
-const fixedRule = rule(/#topbar,#contractLabel,#seats,#coach,#windowbar,#midrow,#actions,#selcount,#handwrap\{[^}]*\}/);
-check('fixed rows (incl. #handwrap and #actions) are flex:none',
-  fixedRule.includes('flex:none'), fixedRule);
+const fixedRule = rule(/#topbar,#contractLabel,#seats,#coach,#windowbar,#midrow,#actions,#handwrap,#boardwrap\{[^}]*\}/);
+check('fixed rows (incl. #handwrap, #actions and #boardwrap) are flex:none; #selcount is gone from the list',
+  fixedRule.includes('flex:none') && !fixedRule.includes('#selcount'), fixedRule);
 
 const handwrapRule = rule(/#handwrap\{margin-top:[^}]*\}/);
 check('#handwrap has bottom safe-area clearance',
@@ -85,8 +85,8 @@ check('big deck/discard cards are NOT shrunk',
     (html.match(/deadcard/g) || []).length === 2, 'occurrences=' + (html.match(/deadcard/g) || []).length);
 }
 
-check('client marker bumped', html.includes('bertha-client: select-laydown-v14-pause'));
-check('service-worker cache bumped to bertha-shell-v15', sw.includes("const CACHE = 'bertha-shell-v15';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v15-testflight'));
+check('service-worker cache bumped to bertha-shell-v16', sw.includes("const CACHE = 'bertha-shell-v16';"));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL CHECKS PASSED');
 process.exit(failures ? 1 : 0);

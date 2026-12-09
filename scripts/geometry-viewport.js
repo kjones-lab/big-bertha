@@ -129,9 +129,17 @@ async function runStates(page, H, tag) {
   await page.evaluate(() => window.__stateHand15());
   m = await page.evaluate(() => window.__measure());
   console.log('  ' + tag + '/15-card: two-row=' + m.handTwoRow + ' hand bottom=' + m.hand.bottom.toFixed(1) + ' screen bottom=' + m.screen.bottom.toFixed(1) + ' scroll=' + m.screen.scrollHeight + '/' + m.screen.clientHeight);
-  check(tag + ': 15-card two-row hand fully inside the container', m.handTwoRow && m.cards.length === 15 && m.hand.bottom <= m.screen.bottom + 0.5 && m.cards.every(c => c.bottom <= m.screen.bottom + 0.5),
-    'bottom=' + m.hand.bottom.toFixed(1));
-  check(tag + ': no hidden overflow with the two-row hand', m.screen.scrollHeight <= m.screen.clientHeight + 1);
+  // Grow-only board: the board holds its base height for the two-row
+  // hand; at the short height the game screen's own scroll is the safety
+  // valve. The hand must be fully REACHABLE (every card inside the
+  // scrollable content area); at the tall height it must fit outright.
+  const contentBottom = m.screen.scrollHeight - 44; // simulated bottom inset/padding
+  check(tag + ': 15-card two-row hand fully reachable (nothing clipped)', m.handTwoRow && m.cards.length === 15 &&
+    m.cards.every(c => c.bottom <= Math.max(m.screen.bottom, contentBottom) + 0.5 && c.top >= m.screen.top),
+    'bottom=' + m.hand.bottom.toFixed(1) + ' content bottom=' + contentBottom);
+  check(tag + ': two-row overflow is safety-valve scroll only (tall fits outright; short scrolls < 60px)',
+    H >= 950 ? m.screen.scrollHeight <= m.screen.clientHeight + 1 : (m.screen.scrollHeight - m.screen.clientHeight) < 60,
+    'scroll=' + m.screen.scrollHeight + '/' + m.screen.clientHeight);
 
   await page.evaluate(() => window.__stateBoard3Down());
   m = await page.evaluate(() => window.__measure());

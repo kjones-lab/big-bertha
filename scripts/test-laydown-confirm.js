@@ -200,8 +200,8 @@ function payloadMatchesOption(payload, opt) {
 }
 
 /* ============ Version pins for this cycle ============ */
-check('client marker bumped', html.includes('bertha-client: select-laydown-v16-saveflow'));
-check('service-worker cache bumped to bertha-shell-v17', sw.includes("const CACHE = 'bertha-shell-v17';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v17-picker'));
+check('service-worker cache bumped to bertha-shell-v18', sw.includes("const CACHE = 'bertha-shell-v18';"));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL CHECKS PASSED');
 process.exit(failures ? 1 : 0);

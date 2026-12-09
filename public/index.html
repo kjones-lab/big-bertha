@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v16-saveflow -->
+<!-- bertha-client: select-laydown-v17-picker -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -103,6 +103,36 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 .mini.joker .jk .face{font-size:15px;}
 .mini.joker .jk .jword{font-size:7px; letter-spacing:.5px;}
 .mini.joker .jk .word{display:none;}
+/* hero card: the played card shown at the top of the plays modal
+   (~44x62 — between mini and hand size, big enough to read at a glance) */
+.card.hero{width:44px; height:62px; border-radius:6px;}
+.card.hero .tl{font-size:14px; top:2px; left:4px;} .card.hero .tl .su{font-size:11px;}
+.card.hero .pip{font-size:26px;}
+.card.hero .br{font-size:13px; bottom:2px; right:4px;}
+.card.hero.joker{border-width:1px; box-shadow:0 0 0 1px rgba(255,215,0,.65), 0 0 10px 2px rgba(255,200,40,.7), 0 2px 5px rgba(0,0,0,.45);}
+.card.hero.joker .jk .face{font-size:21px;}
+.card.hero.joker .jk .jword{font-size:9px; letter-spacing:.5px;}
+.card.hero.joker .jk .word{font-size:9px; right:1px; top:3px; letter-spacing:1px;}
+/* ---------- pile picker (plays modal) ----------
+   Each legal play is a visual ROW: a mini fan of the pile's actual
+   cards with the played card ghosted into its landing spot, plus a
+   factual caption. Rows are grouped by pile owner (yours first, gold
+   tint). The whole row is the tap target. */
+.playshead{display:flex; align-items:center; gap:12px; margin:2px 0 6px;}
+.playshead .phtxt{font-size:15.5px; line-height:1.35; font-weight:700;}
+.batchhead{display:flex; align-items:center; gap:9px; margin:14px 0 2px; font-weight:800; font-size:15px;}
+.playgroup{font-size:11px; letter-spacing:2px; font-weight:800; color:#8a6a3a; text-transform:uppercase; margin:12px 2px 6px;}
+.playrow{display:block; width:100%; box-sizing:border-box; text-align:left; font:inherit; color:var(--ink); appearance:none; -webkit-appearance:none; background:#fffaf0; border:2px solid #d9c49a; border-radius:14px; padding:8px 10px; margin:0 0 8px; cursor:pointer;}
+.playrow.own{background:#fff6da; border-color:#c9a227;}
+.playrow.sel{outline:3px solid var(--gold); outline-offset:1px; background:#ffedb8;}
+.playfan{display:flex; align-items:flex-start; padding:2px 0; max-width:100%;}
+.playfan .card{margin-left:-21px;}
+.playfan .card:first-child{margin-left:0;}
+.playcap{font-size:13.5px; line-height:1.3; margin-top:5px; color:#4a3010;}
+/* the ghost: the played card's landing spot — dashed gold outline,
+   translucent gold fill, a plain "+" marker */
+.card.ghost{background:rgba(245,185,33,.20); border:2px dashed #d99a16; box-shadow:0 0 8px rgba(245,185,33,.8); color:#8a5d00;}
+.card.ghost .ghostplus{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:18px; font-weight:900;}
 /* ---------- game layout ---------- */
 #topbar{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 2px 8px;}
 #topbar.above{position:relative; z-index:110;}
@@ -741,7 +771,7 @@ function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&
 const CONTRACT_TYPES = [['set','set'],['set','run'],['run','run'],['set','set','set'],['set','set','run'],['set','run','run'],['run','run','run']];
 function cardEl(c, opts = {}) {
   const d = document.createElement('div');
-  d.className = 'card' + (opts.big ? ' big' : '') + (opts.mini ? ' mini' : '');
+  d.className = 'card' + (opts.big ? ' big' : '') + (opts.mini ? ' mini' : '') + (opts.hero ? ' hero' : '');
   if (!c) { d.classList.add('back'); return d; }
   if (c.joker) {
     d.classList.add('joker');
@@ -1253,39 +1283,167 @@ $('knockBtn').onclick = () => {
   }
 };
 function maybeAskPlays() { /* plays are requested explicitly via the PLAY ON A PILE(S) button */ }
-/* Human-readable options for one legal play descriptor (shared by the
-   single-card flow and the batch flow). A run-replace expands to one
-   option per legal joker landing spot. */
-function playLabels(g, p) {
-  const pile = g.piles.find(x => x.id === p.pileId);
-  if (!pile) return [];
-  const owner = g.seats[pile.owner].name;
-  const pileDesc = pile.type === 'set' ? 'set of ' + rankLabel(pile.rank) + 's' : ('run of ' + SUIT_GLYPH[pile.suit]);
-  const labels = [];
-  if (p.kind === 'set-add') labels.push({ label: 'Add to ' + owner + "'s " + pileDesc, play: p });
-  if (p.kind === 'run-extend') labels.push({ label: 'Extend ' + owner + "'s " + pileDesc + ' at ' + rankLabel(p.as === 14 ? 1 : p.as) + (p.as === 14 ? ' (high ace)' : ''), play: p });
-  if (p.kind === 'run-replace') {
-    (p.jokerNewAsOptions || []).forEach(nas => labels.push({ label: 'Replace the joker on ' + owner + "'s " + pileDesc + ' — joker moves to ' + rankLabel(nas === 14 ? 1 : nas), play: { ...p, jokerNewAs: nas } }));
+/* PICKER-BEGIN — the pile picker (single + batch plays modals) renders
+   each legal play as a VISUAL ROW: a mini fan of the pile's actual
+   cards with the played card ghosted into its landing spot, grouped by
+   pile owner (the viewer's own piles first, gold-tinted). Options are
+   derived PURELY from the play descriptors the server computed
+   (kind / as / jokerId / jokerNewAsOptions) plus the view's pile data —
+   no legality is re-derived here, and the descriptor sent back is the
+   server's own. A run-replace expands to one option per legal joker
+   landing spot (the joker's new home is chosen in this same picker, as
+   before). Captions are FACTUAL ONLY: what the card becomes and where
+   it lands — never advice, never point values.
+   Extracted by scripts/test-picker.js */
+const PICKER_ORDINALS = { 4: 'fourth', 5: 'fifth', 6: 'sixth', 7: 'seventh', 8: 'eighth', 9: 'ninth', 10: 'tenth', 11: 'eleventh', 12: 'twelfth' };
+function pickerSetCaption(card, pile) {
+  const name = 'Set of ' + rankLabel(pile.rank) + 's';
+  if (!card.joker) return name + ' — adds your ' + bbCardName(card);
+  const r = rankLabel(pile.rank);
+  // numeric ranks read as an ordinal ("the fourth 5"); face ranks and
+  // aces as an article ("a Q", "an A")
+  if (pile.rank >= 2 && pile.rank <= 10 && PICKER_ORDINALS[pile.entries.length + 1])
+    return name + ' — Joker plays as the ' + PICKER_ORDINALS[pile.entries.length + 1] + ' ' + r;
+  return name + ' — Joker plays as ' + (pile.rank === 1 ? 'an ' : 'a ') + r;
+}
+function pickerRunCaption(card, pile, play) {
+  const name = 'Run of ' + SUIT_GLYPH[pile.suit];
+  if (card.joker) return name + ' — Joker plays as the ' + rankLabel(play.as === 14 ? 1 : play.as) + SUIT_GLYPH[pile.suit];
+  const lo = pile.entries[0].as;
+  return name + ' — adds the ' + bbCardName(card) + ' at the ' + (play.as < lo ? 'low' : 'high') + ' end';
+}
+function pickerReplaceCaption(pile) {
+  return 'Run of ' + SUIT_GLYPH[pile.suit] + ' — replaces the Joker (you place the freed Joker next)';
+}
+/* The slot a run-replace takes: the joker entry whose `as` the played
+   card assumes (an ace can sit at 1 or 14). Entries carry no card ids
+   in the view, so slots are CLAIMED in play order — two replace plays
+   on one pile (ace, jokers at both ends) stay distinct. */
+function pickerReplaceSlot(pile, card, claimed) {
+  const cands = card.rank === 1 ? [1, 14] : [card.rank];
+  const used = claimed[pile.id] || (claimed[pile.id] = new Set());
+  for (let i = 0; i < pile.entries.length; i++) {
+    const e = pile.entries[i];
+    if (e.joker && cands.includes(e.as) && !used.has(i)) { used.add(i); return i; }
   }
-  return labels;
+  return -1;
+}
+/* Display-order fan items for one option: {e} is a real pile entry,
+   {ghost:true} is the played card's landing spot, {e, moved:true} is
+   the freed joker of a run-replace shown at the end it moves to. */
+function pickerFan(pile, play, slot, nas) {
+  const items = pile.entries.map(e => ({ e }));
+  if (play.kind === 'set-add') { items.push({ ghost: true }); return items; }
+  const lo = pile.entries[0].as, hi = pile.entries[pile.entries.length - 1].as;
+  if (play.kind === 'run-extend') {
+    if (play.as < lo) items.unshift({ ghost: true }); else items.push({ ghost: true });
+    return items;
+  }
+  // run-replace: the ghost takes the joker's slot; the freed joker (a
+  // real card) is shown at the end it moves to.
+  if (slot >= 0) {
+    const jokerEntry = pile.entries[slot];
+    items[slot] = { ghost: true };
+    const jm = { e: jokerEntry, moved: true };
+    if (nas < lo) items.unshift(jm); else items.push(jm);
+  }
+  return items;
+}
+function playOptions(g, card, plays) {
+  const out = [];
+  const claimed = {};
+  (plays || []).forEach(p => {
+    const pile = g.piles.find(x => x.id === p.pileId);
+    if (!pile) return;
+    if (p.kind === 'set-add') out.push({ play: p, pile, caption: pickerSetCaption(card, pile), fan: pickerFan(pile, p, -1, null) });
+    else if (p.kind === 'run-extend') out.push({ play: p, pile, caption: pickerRunCaption(card, pile, p), fan: pickerFan(pile, p, -1, null) });
+    else if (p.kind === 'run-replace') {
+      const slot = pickerReplaceSlot(pile, card, claimed);
+      (p.jokerNewAsOptions || []).forEach(nas => {
+        const play = { ...p, jokerNewAs: nas };
+        out.push({ play, pile, caption: pickerReplaceCaption(pile), fan: pickerFan(pile, play, slot, nas) });
+      });
+    }
+  });
+  return out;
+}
+function groupPlayOptions(g, you, options) {
+  const byOwner = {}, order = [];
+  options.forEach(o => {
+    if (!byOwner[o.pile.owner]) { byOwner[o.pile.owner] = []; order.push(o.pile.owner); }
+    byOwner[o.pile.owner].push(o);
+  });
+  order.sort((a, b) => (a === you ? -1 : b === you ? 1 : a - b));
+  return order.map(owner => ({
+    owner,
+    label: owner === you ? 'YOUR PILES' : g.seats[owner].name + "'s piles",
+    options: byOwner[owner],
+  }));
+}
+/* PICKER-END */
+function ghostEl() {
+  const d = document.createElement('div');
+  d.className = 'card mini ghost';
+  d.innerHTML = '<div class="ghostplus">+</div>';
+  return d;
+}
+/* One shared row renderer for both plays modals: fan + caption, the
+   whole row is the tap target; the viewer's own piles are gold-tinted. */
+function buildPlayRow(g, opt, onPick) {
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = 'playrow' + (opt.pile.owner === view.you ? ' own' : '');
+  const fan = document.createElement('div');
+  fan.className = 'playfan';
+  opt.fan.forEach(it => {
+    if (it.ghost) { fan.appendChild(ghostEl()); return; }
+    const e = it.e;
+    fan.appendChild(cardEl({ rank: e.rank, suit: e.suit, joker: e.joker, id: 0 }, { mini: true, locked: e.joker && e.locked }));
+  });
+  row.appendChild(fan);
+  const cap = document.createElement('div');
+  cap.className = 'playcap';
+  cap.textContent = opt.caption;
+  row.appendChild(cap);
+  row.onclick = () => onPick(opt);
+  return row;
+}
+function appendPlayGroups(body, g, options, makeRow) {
+  groupPlayOptions(g, view.you, options).forEach(grp => {
+    const lab = document.createElement('div');
+    lab.className = 'playgroup';
+    lab.textContent = grp.label;
+    body.appendChild(lab);
+    grp.options.forEach(opt => body.appendChild(makeRow(opt)));
+  });
+}
+function playsHead(card, text) {
+  const head = document.createElement('div');
+  head.className = 'playshead';
+  head.appendChild(cardEl(card, { hero: true }));
+  const t = document.createElement('div');
+  t.className = 'phtxt';
+  t.textContent = text;
+  head.appendChild(t);
+  return head;
 }
 function renderPlays(m) {
   const g = view.game;
   const body = $('playsBody');
   $('playsTitle').textContent = 'Play this card where?';
-  if (!m.plays.length) { body.innerHTML = '<p>That card does not play on any pile right now.</p>'; }
-  else {
-    body.innerHTML = '';
-    m.plays.forEach(p => {
-      playLabels(g, p).forEach(({ label, play }) => {
-        const b = btn(label, () => {
-          send({ t: 'act', a: 'pilePlay', play });
-          selected.clear(); selOrder = [];
-          $('ovlPlays').classList.remove('on');
-        }, 'big');
-        body.appendChild(b);
-      });
-    });
+  body.innerHTML = '';
+  const card = g.myHand.find(c => c.id === m.cardId);
+  if (card) body.appendChild(playsHead(card, "You're playing your " + bbCardName(card) + '.'));
+  if (!card || !m.plays.length) {
+    const p = document.createElement('p');
+    p.textContent = 'That card does not play on any pile right now.';
+    body.appendChild(p);
+  } else {
+    appendPlayGroups(body, g, playOptions(g, card, m.plays), opt => buildPlayRow(g, opt, o => {
+      send({ t: 'act', a: 'pilePlay', play: o.play });
+      selected.clear(); selOrder = [];
+      $('ovlPlays').classList.remove('on');
+    }));
   }
   $('ovlPlays').classList.add('on');
 }
@@ -1315,31 +1473,35 @@ function renderBatchPlays(pb) {
   batchChoice = {};
   const sections = pb.ids.map(cardId => {
     const card = g.myHand.find(c => c.id === cardId);
-    const opts = [];
-    (pb.results[cardId] || []).forEach(p => playLabels(g, p).forEach(l => opts.push(l)));
-    if (opts.length === 1) batchChoice[cardId] = opts[0].play; // exactly one legal play: pre-chosen
-    return { cardId, card, opts };
+    const options = card ? playOptions(g, card, pb.results[cardId] || []) : [];
+    if (options.length === 1) batchChoice[cardId] = options[0].play; // exactly one legal play: pre-chosen
+    return { cardId, card, options };
   });
-  sections.forEach(({ cardId, card, opts }) => {
-    const head = document.createElement('h3');
-    head.textContent = bbCardName(card);
+  sections.forEach(sec => {
+    const head = document.createElement('div');
+    head.className = 'batchhead';
+    if (sec.card) head.appendChild(cardEl(sec.card, { mini: true }));
+    const t = document.createElement('span');
+    t.className = 'batchname';
+    t.textContent = 'Your ' + bbCardName(sec.card);
+    head.appendChild(t);
     body.appendChild(head);
-    if (!opts.length) {
+    if (!sec.options.length) {
       const note = document.createElement('p');
       note.textContent = 'No legal play for this card right now — it will be left out of this batch.';
       body.appendChild(note);
       return;
     }
-    opts.forEach(({ label, play }) => {
-      const b = btn(label, () => {
-        batchChoice[cardId] = play;
-        body.querySelectorAll('[data-batch="' + cardId + '"]').forEach(x => x.classList.remove('gold'));
-        b.classList.add('gold');
+    appendPlayGroups(body, g, sec.options, opt => {
+      const row = buildPlayRow(g, opt, o => {
+        batchChoice[sec.cardId] = o.play;
+        body.querySelectorAll('[data-batch="' + sec.cardId + '"]').forEach(x => x.classList.remove('sel'));
+        row.classList.add('sel');
         syncBatchConfirm(sections);
-      }, 'big');
-      b.dataset.batch = cardId;
-      if (batchChoice[cardId] === play) b.classList.add('gold');
-      body.appendChild(b);
+      });
+      row.dataset.batch = sec.cardId;
+      if (batchChoice[sec.cardId] === opt.play) row.classList.add('sel');
+      return row;
     });
   });
   const confirm = btn('CONFIRM PLAYS', () => {
@@ -1359,7 +1521,7 @@ function renderBatchPlays(pb) {
 function syncBatchConfirm(sections) {
   const c = $('btnConfirmPlays');
   if (!c) return;
-  c.disabled = !sections.every(s => !s.opts.length || batchChoice[s.cardId]);
+  c.disabled = !sections.every(s => !s.options.length || batchChoice[s.cardId]);
 }
 $('btnCancelPlays').onclick = () => $('ovlPlays').classList.remove('on');
 

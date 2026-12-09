@@ -51,6 +51,8 @@ const prelude = `
   function later() { return 0; }
   const R = (a, b) => a;
   function seatBotControlled() { return false; }
+  function clearIdleTimer() {}
+  function armIdleTimer() {}
   function boardPiles() { return []; }
   function cardPoints(c) { if (c.joker) return 50; if (c.rank === 1) return 20; if (c.rank >= 11) return 10; return c.rank; }
   function handPoints(h) { return h.reduce((t, c) => t + cardPoints(c), 0); }
@@ -344,8 +346,8 @@ check('client renders the Taken-by line', html.includes("g.lastDiscardTaker ? 'T
   check('FIX B: status sits directly above the deck/discard row in flow', order[0] > 0 && order[1] > order[0]);
 }
 
-check('client marker bumped', html.includes('bertha-client: select-laydown-v13-viewport'));
-check('service-worker cache bumped to bertha-shell-v14', sw.includes("const CACHE = 'bertha-shell-v14';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v14-pause'));
+check('service-worker cache bumped to bertha-shell-v15', sw.includes("const CACHE = 'bertha-shell-v15';"));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL PASS');
 process.exit(failures ? 1 : 0);

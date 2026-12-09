@@ -125,8 +125,8 @@ check('non-authed messages never trigger the exit',
   const goneB = html.indexOf('function gameGoneNotice()');
   const goneE = html.indexOf("$('btnGoneMenu').onclick", goneB);
   if (goneB < 0 || goneE < 0) { console.error('FAIL: gameGoneNotice source not found'); process.exit(1); }
-  const { els, $ } = makeDollar(['connbanner', 'ovlRoundEnd', 'ovlGameEnd', 'knockBtn', 'ovlGone']);
-  els.connbanner.classList.add('on'); els.knockBtn.classList.add('on');
+  const { els, $ } = makeDollar(['connbanner', 'ovlRoundEnd', 'ovlGameEnd', 'knockBtn', 'ovlGone', 'ovlPause']);
+  els.connbanner.classList.add('on'); els.knockBtn.classList.add('on'); els.ovlPause.classList.add('on');
   const shown = [];
   const selected = new Set([42]);
   const scoresCalls = [];
@@ -141,7 +141,8 @@ check('non-authed messages never trigger the exit',
   check('gameGoneNotice shows the interrupted notice', els.ovlGone.classList.contains('on'));
   check('gameGoneNotice clears banner, knock button and end overlays',
     !els.connbanner.classList.contains('on') && !els.knockBtn.classList.contains('on') &&
-    !els.ovlRoundEnd.classList.contains('on') && !els.ovlGameEnd.classList.contains('on'));
+    !els.ovlRoundEnd.classList.contains('on') && !els.ovlGameEnd.classList.contains('on') &&
+    !els.ovlPause.classList.contains('on'));
   check('gameGoneNotice resets scores and clears the selection',
     scoresCalls.length === 1 && scoresCalls[0] === false && selected.size === 0);
 }
@@ -166,8 +167,8 @@ check('rejoin still sends the restored state view after authed',
   serverSrc.includes("send(ws, { t: 'state', view: viewFor(room, idx) });"));
 
 /* ================= versions + syntax ================= */
-check('client marker bumped', html.includes('bertha-client: select-laydown-v13-viewport'));
-check('service-worker cache bumped to bertha-shell-v14', sw.includes("const CACHE = 'bertha-shell-v14';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v14-pause'));
+check('service-worker cache bumped to bertha-shell-v15', sw.includes("const CACHE = 'bertha-shell-v15';"));
 {
   const blocks = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   let parseOk = blocks.length > 0;

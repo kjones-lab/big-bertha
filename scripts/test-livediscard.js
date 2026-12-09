@@ -46,6 +46,8 @@ const prelude = `
   const R = (a, b) => a;
   function shuffle(a) { return a; }
   function seatBotControlled() { return false; }
+  function clearIdleTimer() {}
+  function armIdleTimer() {}
   function boardPiles() { return []; }
   function cardPoints(c) { if (c.joker) return 50; if (c.rank === 1) return 20; if (c.rank >= 11) return 10; return c.rank; }
   function handPoints(h) { return h.reduce((t, c) => t + cardPoints(c), 0); }

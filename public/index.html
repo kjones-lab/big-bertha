@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v13-viewport -->
+<!-- bertha-client: select-laydown-v14-pause -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -180,6 +180,8 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
    so it was removed — the hand always wins.) */
 #hand .card.dragging{opacity:.85; z-index:50; position:relative; box-shadow:0 10px 22px rgba(0,0,0,.6);}
 #actions{display:flex; flex-wrap:wrap; gap:8px; justify-content:center; padding:6px 0 2px;}
+#takebackbar{display:none; align-items:center; justify-content:center; gap:10px; flex:none; background:#7a1620; color:#fff; border-radius:10px; padding:7px 10px; margin-top:4px; font-weight:700; font-size:14px;}
+#takebackbar.on{display:flex;}
 #status{text-align:center; font-size:14px; min-height:42px; font-weight:600; padding:2px; margin-bottom:6px; flex:none;}
 #knockBtn{position:fixed; right:calc(16px + env(safe-area-inset-right)); bottom:calc(118px + env(safe-area-inset-bottom)); width:104px; height:104px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #ff6b6b, var(--red) 60%, #8f0a20); color:#fff; font-size:21px; font-weight:900; letter-spacing:1px; border:4px solid #ffb3ba; box-shadow:0 8px 22px rgba(0,0,0,.55); z-index:60; display:none;}
 #knockBtn.on{display:block; animation:kpulse 1s infinite;}
@@ -189,6 +191,7 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 #windowfill{height:100%; background:linear-gradient(90deg,var(--gold),var(--red)); width:100%;}
 /* ---------- overlays / modals ---------- */
 .overlay{position:fixed; inset:0; background:rgba(12,7,3,.72); display:none; align-items:center; justify-content:center; z-index:100; padding:18px;}
+#ovlPause{z-index:130;}
 .overlay.on{display:flex;}
 .modal{background:linear-gradient(170deg,#f8efdb,#efdfc2); color:var(--ink); border-radius:18px; padding:22px; max-width:440px; width:100%; max-height:86vh; overflow-y:auto; box-shadow:0 18px 44px rgba(0,0,0,.6);}
 .modal h2{margin:0 0 8px; font-family:Georgia,serif;}
@@ -333,6 +336,7 @@ a{color:var(--gold);}
     <div id="lastdisc"><div class="lab" id="lastdisclab">LAST DISCARDED</div><div class="val" id="lastdiscval">—</div><div id="lastdiscby"></div></div>
   </div>
   <div id="actions"></div>
+  <div id="takebackbar"><span>🤖 A bot is playing for you.</span><button class="btn gold" id="btnTakeback" type="button">TAKE BACK CONTROL</button></div>
   <div id="selcount"><span id="selcountTxt"></span><button id="btnClearSel" type="button">✕ Clear</button></div>
   <div id="gametoast"></div>
   <div id="handwrap"><div id="hand"></div></div>
@@ -391,6 +395,14 @@ a{color:var(--gold);}
     <h2>Game interrupted</h2>
     <p>That game is gone. The server restarted — most likely for an update — and a game in progress doesn't survive a restart. Nothing from it was scored or recorded.</p>
     <button class="btn gold big" id="btnGoneMenu">BACK TO MENU</button>
+  </div>
+</div>
+<div class="overlay" id="ovlPause">
+  <div class="modal" style="text-align:center;">
+    <div style="font-size:64px; line-height:1.1;">⏸</div>
+    <h2>Game paused</h2>
+    <p>You stepped away, so the game froze right where you left it. Nothing moved while you were gone.</p>
+    <button class="btn gold big" id="btnResumeGame">▶ TAP TO CONTINUE</button>
   </div>
 </div>
 <div class="overlay" id="ovlMenu">
@@ -512,12 +524,29 @@ function bbGameIsGone(m, v) {
   return !!m && m.t === 'authed' && m.inRoom === false && !!v && !!(v.inGame || v.phase === 'lobby');
 }
 /* ZOMBIE-END */
+/* PAUSE-BEGIN — solo pause overlay. When the only human in a room steps
+   away, the server freezes the game solid and the view reports
+   paused:true. This overlay is the way back in: tapping the button sends
+   the resume action, and the overlay itself clears when a state arrives
+   with the game no longer paused. Multiplayer games never pause, so in
+   practice this only ever appears for the solo player. While the socket
+   is down the connection banner shows instead; once reconnected, the
+   state handler lowers the banner and this overlay takes over.
+   Extracted by scripts/test-pause.js */
+function bbPauseVisible(v) {
+  return !!(v && v.inGame && v.game && v.game.paused);
+}
+function syncPauseOverlay() {
+  $('ovlPause').classList.toggle('on', bbPauseVisible(view));
+}
+/* PAUSE-END */
 function gameGoneNotice() {
   view = null;
   prevPhase = '';
   selected.clear();
   if (typeof bbSetScores === 'function') bbSetScores(false);
   $('connbanner').classList.remove('on');
+  $('ovlPause').classList.remove('on');
   $('ovlRoundEnd').classList.remove('on');
   $('ovlGameEnd').classList.remove('on');
   $('knockBtn').classList.remove('on');
@@ -525,6 +554,8 @@ function gameGoneNotice() {
   $('ovlGone').classList.add('on');
 }
 $('btnGoneMenu').onclick = () => $('ovlGone').classList.remove('on');
+$('btnResumeGame').onclick = () => { send({ t: 'resume' }); };
+$('btnTakeback').onclick = () => { send({ t: 'takeback' }); };
 function handle(m) {
   if (m.t === 'authed') {
     acct = m.acct;
@@ -533,6 +564,7 @@ function handle(m) {
     $('chipRank').textContent = 'RANK ' + acct.rank;
     refreshAdminBtn();
     if (m.claimed) { err('recError', ''); alert('Account claimed! Your records and rank are now on this device.'); }
+    if (m.bootNotice) alert('Removed for inactivity — a bot has taken your seat for this game.');
     if (bbGameIsGone(m, view)) gameGoneNotice();
     else if (!view || (!view.inGame && view.phase !== 'lobby')) show('scr-menu');
     if ($('scr-records').classList.contains('on')) renderRecords();
@@ -541,7 +573,8 @@ function handle(m) {
   if (m.t === 'records') { acct = m.acct; refreshAdminBtn(); renderRecords(); }
   if (m.t === 'adminUsers') { renderAdminUsers(m); }
   if (m.t === 'transferCode') { $('transferOut').textContent = m.code; }
-  if (m.t === 'leftRoom') { view = null; $('connbanner').classList.remove('on'); show('scr-menu'); }
+  if (m.t === 'leftRoom') { view = null; $('connbanner').classList.remove('on'); $('ovlPause').classList.remove('on'); show('scr-menu'); }
+  if (m.t === 'booted') { view = null; $('connbanner').classList.remove('on'); $('ovlPause').classList.remove('on'); show('scr-menu'); alert(m.msg); }
   if (m.t === 'notice') { alert(m.msg); }
   if (m.t === 'plays') { renderPlays(m); }
   if (m.t === 'chat') { onChat(m); }
@@ -571,7 +604,7 @@ $('btnCloseAdmin').onclick = () => $('ovlAdmin').classList.remove('on');
 function renderAdminUsers(m) {
   let html = '<p><b>' + m.total + '</b> registered account' + (m.total === 1 ? '' : 's') + '.</p>';
   html += '<table class="scores"><tr><th>Screen name</th><th>Username</th><th class="n">Rank</th></tr>' +
-    m.users.map(u => '<tr><td>' + esc(u.screenName) + '</td><td>' + esc(u.username) + '</td><td class="n">' + u.rank + '</td></tr>').join('') + '</table>';
+    m.users.map(u => '<tr><td>' + esc(u.screenName) + (u.inGame ? ' <span class="badge" style="background:#1d7a3a;color:#fff;">🎮 IN GAME</span>' : '') + '</td><td>' + esc(u.username) + '</td><td class="n">' + u.rank + '</td></tr>').join('') + '</table>';
   $('adminBody').innerHTML = html;
   $('ovlAdmin').classList.add('on');
 }
@@ -661,20 +694,18 @@ function cardText(c) {
   if (c.joker) return '🃏';
   return rankLabel(c.rank) + SUIT_GLYPH[c.suit];
 }
-/* DEADCARD-BEGIN — is the discard-pile face dead for the viewing player
-   right now? True while the knock window is open (the top card is the
-   contested discard — the window decides it, it is not a free take), when
-   the pile top is not the live discard (only the newest discard is ever
-   live; a covered discard is dead FOREVER, even if the card covering it
-   is taken and it surfaces as the pile top again), and on the viewer's
-   own draw stage when mustDeck bars the pile (the post-knock forced deck
-   draw). Everything else renders full color.
+/* DEADCARD-BEGIN — is the discard-pile face dead? Grey means DEAD, and
+   only dead: the pile top is not the live discard (only the newest
+   discard is ever live; a covered discard is dead FOREVER, even if the
+   card covering it is taken and it surfaces as the pile top again — and
+   after a knock take, the exposed top is already not-live, so this one
+   condition covers it). A discard inside the knock window is LIVE — it
+   is being fought over — and renders full color, as does a live top on
+   a mustDeck draw. Everything else renders full color.
    Extracted by scripts/test-handfit.js */
 function bbDiscardDead(g, you) {
   if (!g) return false;
-  if (g.phase === 'window') return true;
-  if (g.discardTop && !g.discardLive) return true;
-  return g.phase === 'turn' && g.turn === you && g.stage === 'draw' && !!g.mustDeck;
+  return !!(g.discardTop && !g.discardLive);
 }
 /* DEADCARD-END */
 function cardColor(c) {
@@ -703,8 +734,8 @@ function bbSelCountLabel(n) {
 /* SELMSG-END */
 function render() {
   if (!view) return;
-  if (view.phase === 'lobby') { renderLobby(); return; }
-  if (view.inGame) { show('scr-game'); renderGame(); }
+  if (view.phase === 'lobby') { $('ovlPause').classList.remove('on'); renderLobby(); return; }
+  if (view.inGame) { show('scr-game'); renderGame(); syncPauseOverlay(); }
 }
 function mySeat() { return view.game.seats[view.you]; }
 function renderGame() {
@@ -727,6 +758,9 @@ function renderGame() {
     el.innerHTML = '<div class="bubble" id="bubble' + i + '"></div><div class="nm">' + esc(s.name) + (s.tag ? ' <span class="muted">' + s.tag + '</span>' : '') + '</div><div class="meta">' + meta + '</div>';
     $('seats').appendChild(el);
   });
+  // inactivity substitution: while a bot drives my seat, offer it back
+  const mySubSeat = g.seats[view.you];
+  $('takebackbar').classList.toggle('on', !!(mySubSeat && mySubSeat.substituted && !mySubSeat.booted));
   // board
   const board = $('board');
   if (!g.piles.length) board.innerHTML = '<div class="muted" style="font-style:italic;">No one is down yet.</div>';

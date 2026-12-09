@@ -318,10 +318,16 @@ function makeSeat(opts) {
   return {
     acct: opts.acct || null, name: opts.name, isBot: !!opts.isBot,
     ws: null, connected: !!opts.isBot, quit: false, dropped: false, rematch: false,
+    lastInteract: 0, idleTimer: null, bootTimer: null, substituted: false, booted: false, penaltyApplied: false,
     hand: [], down: false, ready: false, total: 0, roundScores: [], jokersUsed: 0, nextFlag: false,
   };
 }
-function seatBotControlled(seat) { return seat.isBot || !seat.connected || seat.quit; }
+/* A seat is bot-driven when it is a real bot, when its human quit, or when
+   a disconnected human's seat has been substituted (or booted) under the
+   multiplayer inactivity system. Plain disconnection alone — and the
+   whole pre-substitution grace — never hands the seat to a bot, and in a
+   solo room a drop pauses the game instead of substituting. */
+function seatBotControlled(seat) { return seat.isBot || seat.quit || !!seat.substituted || !!seat.booted; }
 function makeRoom(code, isPublic, mode) {
   return { code, public: !!isPublic, mode: mode || 'multi', phase: 'lobby', seats: [], hostSeat: 0, game: null, chat: [], createdAt: Date.now() };
 }
@@ -332,18 +338,202 @@ function boardPiles(game) {
 }
 function clearGameTimers(game) { (game.timers || []).forEach(clearTimeout); game.timers = []; }
 const SPEED = process.env.BERTHA_FAST ? 0.04 : 1; // test-only pacing accelerator
-function later(game, ms, fn) { const t = setTimeout(() => { try { fn(); } catch (e) { console.error('timer error', e); } }, ms * SPEED); game.timers.push(t); return t; }
+function later(game, ms, fn) { const t = setTimeout(() => { if (game.paused) return; try { fn(); } catch (e) { console.error('timer error', e); } }, ms * SPEED); game.timers.push(t); return t; }
 const R = (a, b) => a + Math.random() * (b - a);
+
+/* ---------------- Pause (solo) & inactivity (multiplayer) ----------------
+   A room with exactly ONE human (single player, tutorial, or a one-human
+   room) freezes solid when that human's socket drops: pauseGame sets
+   game.paused and clears every pending game timer, so no bot turn, no
+   window resolution, no flip or round timer can fire. The game stays
+   frozen even after he reconnects, until he explicitly resumes
+   ({t:'resume'}), and resumeGame re-kicks whichever phase was
+   interrupted.
+
+   In a room with 2+ humans there is no pause. Instead, INACTIVITY —
+   no interaction, app open or not — drives substitution:
+   * An interaction is any 'act', 'knock', 'mine', 'ready' or 'chat'
+     message from the seat (see noteInteraction); each one stamps
+     seat.lastInteract.
+   * The idle clock (IDLE_MS) runs ONLY while the game is waiting on
+     that player: during their own turn (armed at beginTurn for
+     max(turn start, last interaction) + IDLE_MS, re-armed by every
+     interaction during the turn, disarmed when the turn passes), and
+     during 'arrange', where it runs for every human seat at once from
+     phase start. It never runs during other players' turns, the flip,
+     or a knock window — an absent player's window/flip decisions simply
+     never come and those phases resolve by their own timeouts.
+   * When the clock lapses, a bot SUBSTITUTES for the seat: it takes
+     over the current turn (or marks the seat READY in arrange) and
+     drives the seat from there; the seat's name gains a " (Bot)"
+     suffix in views, and the boot clock (BOOT_MS) starts.
+   * Reclaim: {t:'takeback'} — or ANY interaction from the player while
+     substituted — hands the seat back: pending bot steps re-check
+     seatBotControlled and stop, control stays at the game's current
+     stage, timers clear, suffix gone, no penalty.
+   * Boot: if BOOT_MS passes with no reclaim, the −2 drop penalty lands
+     immediately (exactly once — penaltyApplied is what the end-of-game
+     drop path checks, and the game records nothing for the player), the
+     seat stays bot-controlled for the rest of the game, and the account
+     can never reclaim it. A connected booted player is told and sent to
+     the menu; a disconnected one gets the notice on next sign-in.
+   * Disconnection by itself triggers nothing: a dropped player simply
+     cannot interact, so the same clocks substitute and boot them when
+     their turn (or an arrange) comes.
+   The idle/boot timers are raw setTimeouts on purpose: real-time
+   clocks, not game timers — not scaled by SPEED, not suspended by
+   clearGameTimers / pause. Both durations are env-overridable. */
+const IDLE_MS = Math.max(0, Number(process.env.BERTHA_IDLE_MS) || 30000);
+const BOOT_MS = Math.max(0, Number(process.env.BERTHA_BOOT_MS) || 180000);
+function roomHumanCount(room) { return room.seats.filter(s => s && !s.isBot && s.acct).length; }
+function clearIdleTimer(seat) {
+  if (seat && seat.idleTimer) { clearTimeout(seat.idleTimer); seat.idleTimer = null; }
+}
+function clearAwayTimers(seat) {
+  if (!seat) return;
+  clearIdleTimer(seat);
+  if (seat.bootTimer) { clearTimeout(seat.bootTimer); seat.bootTimer = null; }
+}
+/* (Re)arm the idle clock for one seat if the game is currently waiting
+   on them: their own turn, or the arrange phase (every human at once).
+   Multiplayer rooms only — solo rooms pause instead of substituting. */
+function armIdleTimer(room, idx) {
+  const seat = room.seats[idx];
+  if (!seat) return;
+  clearIdleTimer(seat);
+  if (seat.isBot || seat.quit || seat.booted || seat.substituted) return;
+  if (roomHumanCount(room) < 2) return;
+  const game = room.game;
+  if (!game || game.ended || game.paused) return;
+  let base;
+  if (game.phase === 'turn' && game.turn === idx) base = Math.max(game.turnStartedAt || 0, seat.lastInteract || 0);
+  else if (game.phase === 'arrange') base = Math.max(game.phaseStartedAt || 0, seat.lastInteract || 0);
+  else return; // the clock never runs while the game is not waiting on this seat
+  const delay = Math.max(0, base + IDLE_MS - Date.now());
+  seat.idleTimer = setTimeout(() => {
+    seat.idleTimer = null;
+    const g2 = room.game;
+    if (!g2 || g2.ended) return;
+    const inContext = (g2.phase === 'turn' && g2.turn === idx) || g2.phase === 'arrange';
+    if (!inContext) return;
+    if ((seat.lastInteract || 0) + IDLE_MS > Date.now()) { armIdleTimer(room, idx); return; } // interacted since arming
+    substituteSeat(room, idx);
+  }, delay);
+  if (seat.idleTimer.unref) seat.idleTimer.unref();
+}
+/* Every qualifying message from a seated player is an interaction: it
+   stamps lastInteract, re-arms their idle clock while the game waits on
+   them — and if a bot is currently substituting for them, the
+   interaction itself reclaims the seat (before the message is
+   dispatched, so the action lands as the player's own). */
+const INTERACTION_TYPES = new Set(['act', 'knock', 'mine', 'ready', 'chat']);
+function noteInteraction(room, idx, m) {
+  if (!INTERACTION_TYPES.has(m.t)) return;
+  const seat = room.seats[idx];
+  if (!seat || seat.isBot) return;
+  seat.lastInteract = Date.now();
+  if (seat.substituted && !seat.booted) { reclaimSeat(room, idx); return; }
+  const game = room.game;
+  if (game && (game.phase === 'arrange' || (game.phase === 'turn' && game.turn === idx))) armIdleTimer(room, idx);
+}
+/* The idle clock lapsed: a bot substitutes for the seat
+   (seatBotControlled covers it from here) and the boot clock starts.
+   If the game is waiting on this seat the bot steps in right away —
+   taking over the current turn, or marking the seat READY in arrange;
+   window/flip phases resolve on their own timers and the bot acts when
+   the following beginTurn sees the seat as bot-controlled. */
+function substituteSeat(room, idx) {
+  const seat = room.seats[idx];
+  if (!seat || seat.isBot || seat.booted || seat.substituted) return;
+  if (seat.quit) return;
+  seat.substituted = true;
+  clearIdleTimer(seat);
+  seat.bootTimer = setTimeout(() => {
+    seat.bootTimer = null;
+    bootSeat(room, idx);
+  }, BOOT_MS);
+  if (seat.bootTimer.unref) seat.bootTimer.unref();
+  const game = room.game;
+  broadcastRoom(room);
+  if (!game || game.ended || game.paused) return;
+  if (game.phase === 'turn' && game.turn === idx) botTakeTurn(game, idx);
+  else if (game.phase === 'arrange') { seat.ready = true; maybeFlip(game); }
+}
+/* Hand a substituted seat back to its player: the boot clock dies,
+   pending bot steps stop (they re-check seatBotControlled), and if a
+   bot was mid-turn on their behalf, control simply stays at the game's
+   current stage — already drew means the human plays from 'act';
+   already discarded means the turn has passed and they resume next
+   turn. No penalty, suffix gone. booted is permanent and never reaches
+   here (the rejoin paths and noteInteraction both gate it). */
+function reclaimSeat(room, idx) {
+  const seat = room.seats[idx];
+  if (!seat || !seat.substituted || seat.booted) return;
+  clearAwayTimers(seat);
+  seat.substituted = false;
+  seat.lastInteract = Date.now();
+  broadcastRoom(room);
+  armIdleTimer(room, idx); // if the game is waiting on them now, the clock restarts from the reclaim
+}
+/* The boot deadline lapsed with no reclaim: the −2 drop penalty is
+   applied exactly once, right now (penaltyApplied is what the
+   end-of-game drop path checks, so it can never land twice, and the
+   game records nothing for this player), the seat stays bot-controlled
+   for the rest of the game, and the account->room mapping is dropped so
+   a later reconnect lands on the menu instead of reseating. A player
+   who is connected (idle with the app open is the usual case) is told
+   on the spot; a disconnected one is flagged for a notice at sign-in. */
+function bootSeat(room, idx) {
+  const seat = room.seats[idx];
+  if (!seat || seat.isBot || seat.booted) return;
+  if (seat.quit) return;
+  seat.booted = true;
+  seat.penaltyApplied = true;
+  clearIdleTimer(seat);
+  if (seat.acct) {
+    applyQuitPenalty(seat.acct);
+    if (acctRoom.get(seat.acct) === room) acctRoom.delete(seat.acct);
+    if (seat.connected && seat.ws) {
+      send(seat.ws, { t: 'booted', msg: 'Removed for inactivity — a bot has taken your seat for this game.' });
+    } else {
+      const acct = store.accounts[seat.acct];
+      if (acct) { acct.bootNotice = true; saveStore(); }
+    }
+  }
+  broadcastRoom(room);
+}
+function pauseGame(game) {
+  if (!game || game.ended || game.paused) return;
+  game.paused = true;
+  clearGameTimers(game);
+}
+function resumeGame(game) {
+  if (!game || !game.paused) return; // idempotent: a no-op when not paused
+  game.paused = false;
+  if (game.phase === 'arrange') {
+    later(game, 600, () => maybeFlip(game));
+  } else if (game.phase === 'flip') {
+    kickFlip(game);
+  } else if (game.phase === 'window') {
+    kickWindow(game); // registered knocks are preserved; only the drivers restart
+  } else if (game.phase === 'turn') {
+    if (seatBotControlled(game.seats[game.turn])) botTakeTurn(game, game.turn);
+    // if it is the human's own turn there is nothing to kick — he just plays
+  } else if (game.phase === 'roundEnd') {
+    later(game, 14000, () => advanceRound(game));
+  }
+  broadcastRoom(game.room);
+}
 
 function newGame(room) {
   const game = {
     room, mode: room.mode, round: 1, dealer: crypto.randomInt(4), phase: 'arrange',
     seats: room.seats, deck: [], discardPile: [], lastDiscard: null, lastDiscardTaker: null, lastDiscardKind: null, flipId: null, flipCard: null, liveDiscardId: null,
     turn: -1, stage: null, playsLeft: 0, laidThisTurn: false, drawnId: null, drawnFromPile: false, mustDeck: false,
-    window: null, outSeat: -1, timers: [], track: { takes: {}, knockInterest: {}, discards: [] },
+    window: null, outSeat: -1, timers: [], paused: false, track: { takes: {}, knockInterest: {}, discards: [] },
     snapshots: [], ended: false,
   };
-  game.seats.forEach(s => { s.total = 0; s.roundScores = []; s.jokersUsed = 0; s.quit = s.quit && false; s.rematch = false; });
+  game.seats.forEach(s => { s.total = 0; s.roundScores = []; s.jokersUsed = 0; s.quit = s.quit && false; s.rematch = false; clearAwayTimers(s); });
   return game;
 }
 function startGame(room) {
@@ -354,6 +544,8 @@ function startGame(room) {
 }
 function startRound(game) {
   clearGameTimers(game);
+  game.phaseStartedAt = Date.now();
+  game.seats.forEach(s => clearIdleTimer(s));
   game.deck = buildDeck();
   game.discardPile = [];
   game.lastDiscard = null;
@@ -371,6 +563,9 @@ function startRound(game) {
     s.hand = game.deck.splice(0, 11);
     s.down = false; s.piles = []; s.ready = seatBotControlled(s);
   });
+  // arrange is not turn-scoped: every human seat's idle clock starts
+  // with the phase (multiplayer only — armIdleTimer gates the rest)
+  game.seats.forEach((s, i) => armIdleTimer(game.room, i));
   game.track = { takes: {}, knockInterest: {}, discards: [] };
   // bots "ready" after a human-like beat
   later(game, R(1200, 3000), () => { if (game.phase === 'arrange') maybeFlip(game); });
@@ -379,6 +574,7 @@ function allHumansReady(game) {
   return game.seats.every(s => seatBotControlled(s) || s.ready);
 }
 function maybeFlip(game) {
+  if (game.paused) return;
   if (game.phase !== 'arrange' || !allHumansReady(game)) return;
   doFlip(game);
 }
@@ -400,15 +596,19 @@ function doFlip(game) {
   }
   game.phase = 'flip';
   broadcastRoom(game.room);
-  // bot flip-race decisions
+  kickFlip(game);
+}
+/* (Re)arm the flip phase: bot flip-race decisions plus the no-knock
+   timeout. Used by doFlip and by resumeGame — game timers do not survive
+   a pause, so a resumed flip phase needs its drivers re-kicked. */
+function kickFlip(game) {
   game.seats.forEach((s, i) => {
-    if (!seatBotControlled(s) || s.isBot === false && !s.quit && s.connected) { /* human-driven */ }
-    if (seatBotControlled(s)) {
-      later(game, R(500, 2900), () => {
-        if (game.phase !== 'flip') return;
-        if (assessClaim(game, i, game.flipCard, 'flip')) flipKnock(game, i);
-      });
-    }
+    if (!seatBotControlled(s)) return; // human-driven seats knock for themselves
+    later(game, R(500, 2900), () => {
+      if (game.phase !== 'flip') return;
+      if (!seatBotControlled(s)) return; // reclaimed since the race was armed
+      if (assessClaim(game, i, game.flipCard, 'flip')) flipKnock(game, i);
+    });
   });
   later(game, 7000, () => {
     if (game.phase !== 'flip') return;
@@ -449,6 +649,12 @@ function beginTurn(game, seatIdx, opts = {}) {
   game.mustDeck = !!opts.mustDeck;
   game.flipAvailable = opts.canTakeFlip || null;
   game.stage = opts.drawnId ? 'act' : 'draw';
+  game.turnStartedAt = Date.now();
+  // the idle clock belongs to whoever is now playing: every seat's
+  // timer clears (the previous player's turn is over), then the new
+  // turn seat's arms — multiplayer humans only (see armIdleTimer)
+  game.seats.forEach(s => clearIdleTimer(s));
+  armIdleTimer(game.room, seatIdx);
   const s = game.seats[seatIdx];
   if (seatBotControlled(s)) botTakeTurn(game, seatIdx);
 }
@@ -459,21 +665,33 @@ function openWindow(game, card, discarder) {
   const nextSeat = (discarder + 1) % 4;
   game.window = { card, discarder, nextSeat, knocks: new Map(), resolved: false, endsAt: Date.now() + 5000 };
   broadcastRoom(game.room);
-  // bot decisions
+  kickWindow(game);
+}
+/* (Re)arm the knock window: bot MINE!/knock decisions plus the 5-second
+   resolution timer. Used by openWindow and by resumeGame — a resumed
+   window keeps the knocks already registered in window.knocks; only its
+   drivers restart, with a fresh full 5s on the clock. */
+function kickWindow(game) {
+  const w = game.window;
+  if (!w || w.resolved) return;
+  const card = w.card, discarder = w.discarder;
   game.seats.forEach((s, i) => {
     if (i === discarder || !seatBotControlled(s)) return;
-    if (i === nextSeat) {
+    if (i === w.nextSeat) {
       later(game, R(800, 2000), () => {
         if (!game.window || game.window.resolved) return;
+        if (!seatBotControlled(s)) return; // reclaimed since the window opened
         if (assessClaim(game, i, card, 'mine')) resolveMine(game, i);
       });
     } else if (!s.down) {
       later(game, R(700, 4000), () => {
         if (!game.window || game.window.resolved) return;
+        if (!seatBotControlled(s)) return;
         if (assessClaim(game, i, card, 'knock')) registerKnock(game, i);
       });
     }
   });
+  w.endsAt = Date.now() + 5000;
   later(game, 5000, () => {
     if (!game.window || game.window.resolved) return;
     resolveWindow(game);
@@ -720,6 +938,11 @@ function placementMap(game) {
 }
 function endGame(game) {
   clearGameTimers(game);
+  // the inactivity clocks belonged to this game: a pending boot must
+  // never fire into the lobby or a rematch (the drop branch below sets
+  // penaltyApplied for anyone it penalizes here)
+  game.seats.forEach(s => clearAwayTimers(s));
+  game.paused = false;
   game.phase = 'gameEnd';
   game.ended = true;
   const places = placementMap(game);
@@ -732,9 +955,11 @@ function endGame(game) {
       const acct = store.accounts[s.acct];
       if (!acct) return;
       if (s.quit) return; // penalty already applied at quit time
+      if (s.booted || s.penaltyApplied) return; // booted: the −2 already landed at boot time — never twice, and no record
       if (!s.connected && !s.isBot) {
-        // dropped out: -2 rank, no record
+        // dropped out (incl. substituted-but-not-booted): -2 rank, no record
         acct.rank = Math.max(0, acct.rank - 2);
+        s.penaltyApplied = true;
         return;
       }
       const st = acct.stats[modeKey];
@@ -908,11 +1133,13 @@ function chooseBotDiscard(game, seatIdx) {
   return best || s.hand[0];
 }
 function botTakeTurn(game, seatIdx) {
+  if (game.paused) return; // a paused (solo) game never advances
   const s = game.seats[seatIdx];
   const step = () => { if (game.phase !== 'turn' || game.turn !== seatIdx) return; };
   if (game.stage === 'draw') {
     later(game, R(800, 1200), () => {
       step(); if (game.stage !== 'draw') return;
+      if (!seatBotControlled(s)) return; // reclaimed mid-turn: the human drives from here
       if (game.flipAvailable) {
         applyDraw(game, seatIdx, assessClaim(game, seatIdx, game.flipAvailable, 'draw') ? 'flip' : 'deck');
         if (game.flipAvailable) { /* draw failed, force deck */ applyDraw(game, seatIdx, 'deck'); }
@@ -935,11 +1162,13 @@ function botActPhase(game, seatIdx) {
   const s = game.seats[seatIdx];
   later(game, R(1800, 3200), () => {
     if (game.phase !== 'turn' || game.turn !== seatIdx || game.stage !== 'act') return;
+    if (!seatBotControlled(s)) return; // reclaimed: pending bot steps stop
     if (!s.down) {
       const grouping = chooseBotGrouping(game, seatIdx);
       if (grouping) {
         later(game, R(900, 1500), () => {
           if (game.phase !== 'turn' || game.turn !== seatIdx) return;
+          if (!seatBotControlled(s)) return;
           applyLaydown(game, seatIdx, grouping.map(g => ({ type: g.type, cardIds: g.cards.map(c => c.id) })));
           broadcastRoom(game.room);
           botDiscardPhase(game, seatIdx);
@@ -955,6 +1184,7 @@ function botActPhase(game, seatIdx) {
 function botPilePlays(game, seatIdx, done) {
   const s = game.seats[seatIdx];
   if (game.phase !== 'turn' || game.turn !== seatIdx) return;
+  if (!seatBotControlled(s)) return; // reclaimed: pending bot steps stop
   const plays = allPlaysFor(game, seatIdx);
   if (!plays.length || done >= 3 || game.playsLeft <= 0) { botDiscardPhase(game, seatIdx); return; }
   // prefer shedding high-point cards
@@ -964,14 +1194,17 @@ function botPilePlays(game, seatIdx, done) {
   });
   later(game, R(1100, 1900), () => {
     if (game.phase !== 'turn' || game.turn !== seatIdx) return;
+    if (!seatBotControlled(s)) return;
     applyPilePlay(game, seatIdx, plays[0]);
     broadcastRoom(game.room);
     if (game.phase === 'turn') botPilePlays(game, seatIdx, done + 1);
   });
 }
 function botDiscardPhase(game, seatIdx) {
+  const s = game.seats[seatIdx];
   later(game, R(1400, 2400), () => {
     if (game.phase !== 'turn' || game.turn !== seatIdx || game.stage !== 'act') return;
+    if (!seatBotControlled(s)) return; // reclaimed: the human discards (or not) himself
     const card = chooseBotDiscard(game, seatIdx);
     if (card) doDiscard(game, seatIdx, card.id);
     broadcastRoom(game.room);
@@ -980,6 +1213,16 @@ function botDiscardPhase(game, seatIdx) {
 
 /* ---------------- Views & broadcast ---------------- */
 function cardPub(c) { return c ? { id: c.id, rank: c.rank, suit: c.suit, joker: c.joker } : null; }
+/* The name other players see for a seat: while a bot is substituting for
+   a disconnected human (or the seat has been booted) the seat's name
+   carries a " (Bot)" suffix. The stored screen name is never modified —
+   the suffix exists only here, in the view layer, so every render site
+   that goes through seatPub / viewFor picks it up consistently. */
+function seatDisplayName(room, idx) {
+  const s = room.seats[idx];
+  if (!s) return '';
+  return s.name + ((s.substituted || s.booted) ? ' (Bot)' : '');
+}
 function seatTag(room, idx) {
   const s = room.seats[idx];
   if (!s) return null;
@@ -993,8 +1236,9 @@ function seatPub(room, idx, reveal) {
   if (!s) return { empty: true };
   const acct = s.acct ? store.accounts[s.acct] : null;
   return {
-    empty: false, name: s.name, tag: seatTag(room, idx), isBot: s.isBot,
+    empty: false, name: seatDisplayName(room, idx), tag: seatTag(room, idx), isBot: s.isBot,
     rank: acct ? acct.rank : null, connected: s.connected, quit: s.quit,
+    substituted: !!s.substituted, booted: !!s.booted,
     count: s.hand ? s.hand.length : 0, down: !!s.down, ready: !!s.ready,
     total: s.total || 0, roundScores: s.roundScores || [],
     hand: reveal ? (s.hand || []).map(cardPub) : undefined,
@@ -1010,18 +1254,18 @@ function viewFor(room, viewerIdx) {
     v.game = {
       phase: game.phase, round: game.round, maxRound: game.mode === 'tutorial' ? 2 : 7,
       contract: CONTRACT_LABEL[game.round - 1], dealer: game.dealer, turn: game.turn, stage: game.stage,
-      playsLeft: game.playsLeft, laidThisTurn: game.laidThisTurn, mustDeck: game.mustDeck,
+      playsLeft: game.playsLeft, laidThisTurn: game.laidThisTurn, mustDeck: game.mustDeck, paused: !!game.paused,
       deckCount: game.deck.length,
       discardTop: cardPub(game.discardPile[game.discardPile.length - 1]),
       discardLive: !!game.discardPile.length && game.liveDiscardId != null && game.discardPile[game.discardPile.length - 1].id === game.liveDiscardId,
       lastDiscard: cardPub(game.lastDiscard),
       lastDiscardKind: game.lastDiscardKind || null,
-      lastDiscardTaker: game.lastDiscardTaker != null && room.seats[game.lastDiscardTaker] ? room.seats[game.lastDiscardTaker].name : null,
+      lastDiscardTaker: game.lastDiscardTaker != null && room.seats[game.lastDiscardTaker] ? seatDisplayName(room, game.lastDiscardTaker) : null,
       flipCard: game.phase === 'flip' ? cardPub(game.flipCard) : null,
       flipAvailable: game.flipAvailable ? cardPub(game.flipAvailable) : null,
       seats: [0, 1, 2, 3].map(i => seatPub(room, i, reveal)),
       piles: boardPiles(game).map(p => ({
-        id: p.id, owner: p.owner, ownerName: room.seats[p.owner] ? room.seats[p.owner].name : '',
+        id: p.id, owner: p.owner, ownerName: room.seats[p.owner] ? seatDisplayName(room, p.owner) : '',
         type: p.type, rank: p.rank, suit: p.suit,
         entries: p.entries.map(e => ({ rank: e.card.rank, suit: e.card.suit, joker: e.card.joker, as: e.as, moves: e.moves, locked: e.moves >= 3 })),
       })),
@@ -1044,7 +1288,20 @@ function send(ws, obj) { try { if (ws && ws.readyState === 1) ws.send(JSON.strin
    zombie that must be taken down. A successful rejoin sends inRoom:true
    here, immediately followed by the restored state view. */
 function authedMsg(acct, extra) {
-  return Object.assign({ t: 'authed', token: acct.token, acct: publicStats(acct), inRoom: acctRoom.has(acct.username) }, extra || {});
+  const out = Object.assign({ t: 'authed', token: acct.token, acct: publicStats(acct), inRoom: acctRoom.has(acct.username) }, extra || {});
+  // a player booted for inactivity while disconnected gets the notice
+  // exactly once, on their next sign-in
+  if (acct.bootNotice) { out.bootNotice = true; acct.bootNotice = false; saveStore(); }
+  return out;
+}
+/* Admin-only signal: is this account seated in a game that is actually in
+   progress right now? A room sitting in the lobby does not count, and
+   neither does a finished game. Exposes nothing about the room or game. */
+function accountInGame(username) {
+  const room = acctRoom.get(username);
+  if (!room || room.phase !== 'game' || !room.game) return false;
+  if (room.game.ended || room.game.phase === 'gameEnd') return false;
+  return room.seats.some(s => s.acct === username);
 }
 function broadcastRoom(room) {
   room.seats.forEach((s, i) => { if (s && s.ws) send(s.ws, { t: 'state', view: viewFor(room, i) }); });
@@ -1091,7 +1348,7 @@ function removeSeatFromLobby(room, idx) {
 }
 function destroyRoom(room) {
   if (room.game) clearGameTimers(room.game);
-  room.seats.forEach(s => { if (s && s.acct) acctRoom.delete(s.acct); });
+  room.seats.forEach(s => { clearAwayTimers(s); if (s && s.acct) acctRoom.delete(s.acct); });
   if (room.code) rooms.delete(room.code);
 }
 function fillBots(room) {
@@ -1102,7 +1359,9 @@ function fillBots(room) {
 }
 function joinRoomSeat(room, acct, ws) {
   let idx = room.seats.findIndex(s => s.acct === acct.username);
-  if (idx >= 0) { room.seats[idx].ws = ws; room.seats[idx].connected = true; return idx; }
+  if (idx >= 0 && !room.seats[idx].booted) { room.seats[idx].ws = ws; room.seats[idx].connected = true; return idx; }
+  // a booted seat is gone for good: fall through to the lobby check,
+  // which refuses mid-game, so the account lands back on the menu
   if (room.phase !== 'lobby' || room.seats.length >= 4) return -1;
   const seat = makeSeat({ acct: acct.username, name: acct.screenName });
   seat.ws = ws; seat.connected = true;
@@ -1163,8 +1422,15 @@ function onDisconnect(conn) {
   seat.connected = false;
   const game = room.game;
   if (game && !game.ended) {
-    if (game.phase === 'turn' && game.turn === idx) botTakeTurn(game, idx);
-    if (game.phase === 'arrange') later(game, 600, () => maybeFlip(game));
+    if (roomHumanCount(room) === 1) {
+      // solo (single player / tutorial / one-human room): freeze the whole
+      // game until the player returns and taps continue — no bot covers
+      // for him, not even on his own turn
+      pauseGame(game);
+    }
+    // multiplayer: disconnection itself triggers nothing — the dropped
+    // player simply cannot interact, so the idle clocks (armed at their
+    // turn / at arrange) substitute and boot them in due course
   }
   broadcastRoom(room);
 }
@@ -1178,6 +1444,7 @@ function leaveCurrentRoom(conn, opts = {}) {
   if (room.phase === 'game' && room.game && !room.game.ended && !opts.silent) {
     // quit mid-game: penalty + bot takes over the seat with its hand/piles
     applyQuitPenalty(conn.acct.username);
+    clearAwayTimers(seat);
     const bot = makeSeat({ name: pickBotNames(1, room.seats.map(s => s.name))[0] || 'Big Earl', isBot: true });
     bot.hand = seat.hand; bot.down = seat.down; bot.piles = seat.piles; bot.total = seat.total;
     bot.roundScores = seat.roundScores; bot.jokersUsed = seat.jokersUsed; bot.connected = true; bot.ready = true;
@@ -1194,7 +1461,9 @@ function leaveCurrentRoom(conn, opts = {}) {
     removeSeatFromLobby(room, idx);
     if (!room.seats.some(s => !s.isBot)) { destroyRoom(room); return; }
   } else {
-    seat.ws = null; seat.connected = false;
+    // silently leaving a game in progress (e.g. starting a different game
+    // from a stale screen): the orphaned seat is bot-driven as before
+    seat.ws = null; seat.connected = false; seat.substituted = true;
     acctRoom.delete(conn.acct.username);
   }
   broadcastRoom(room);
@@ -1217,14 +1486,16 @@ function handleMsg(conn, m) {
     const room = acctRoom.get(acct.username);
     if (room) {
       const idx = room.seats.findIndex(s => s.acct === acct.username);
-      if (idx >= 0) {
+      if (idx >= 0 && !room.seats[idx].booted) {
         conn.room = room;
         room.seats[idx].ws = ws;
         const wasConnected = room.seats[idx].connected;
         room.seats[idx].connected = true;
+        // reconnecting alone does NOT reclaim a substituted seat — only
+        // an interaction (or TAKE BACK CONTROL) does; see noteInteraction
         send(ws, { t: 'state', view: viewFor(room, idx) });
         if (room.phase === 'game' && room.game && !wasConnected) broadcastRoom(room);
-      } else acctRoom.delete(acct.username);
+      } else acctRoom.delete(acct.username); // includes booted seats: that game is gone for this account
     }
     return;
   }
@@ -1245,7 +1516,7 @@ function handleMsg(conn, m) {
     // Only username + screen name + rank are ever exposed — never tokens.
     if (!isAdmin(acct)) { send(ws, { t: 'error', msg: 'Admin only.' }); return; }
     const users = Object.values(store.accounts)
-      .map(a => ({ username: a.username, screenName: a.screenName, rank: a.rank }))
+      .map(a => ({ username: a.username, screenName: a.screenName, rank: a.rank, inGame: accountInGame(a.username) }))
       .sort((a, b) => a.screenName.localeCompare(b.screenName));
     send(ws, { t: 'adminUsers', total: users.length, users });
     return;
@@ -1336,6 +1607,7 @@ function handleMsg(conn, m) {
   const room = conn.room;
   if (!room) { if (!['ping'].includes(m.t)) send(ws, { t: 'error', msg: 'You are not in a room.' }); return; }
   const myIdx = room.seats.findIndex(s => s.acct === acct.username);
+  if (myIdx >= 0) noteInteraction(room, myIdx, m); // stamps lastInteract; reclaims a substituted seat before dispatch
 
   if (m.t === 'chat') {
     const now = Date.now();
@@ -1367,9 +1639,13 @@ function handleMsg(conn, m) {
   /* --- in-game actions --- */
   const game = room.game;
   if (!game || myIdx < 0) return;
+  if (m.t === 'resume') { resumeGame(game); return; }
+  if (m.t === 'takeback') { reclaimSeat(room, myIdx); return; }
+  if (game.paused) return; // frozen solid until the solo player taps continue
   const seat = room.seats[myIdx];
   if (seatBotControlled(seat) && seat.acct !== acct.username) return;
   if (seat.quit) return;
+  if (seat.booted) return; // booted for inactivity: the seat belongs to the bot for the rest of the game
   const tutorialHuman = game.mode === 'tutorial';
   const guardSnapshot = () => { if (tutorialHuman && game.turn === myIdx) snapshotGame(game); };
 

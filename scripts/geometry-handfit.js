@@ -176,7 +176,8 @@ const FIXTURE = `
     'bottom=' + m.hand.bottom.toFixed(1));
   check('C: game screen itself does not scroll', m.screenScroll <= 845, 'scrollHeight=' + m.screenScroll);
 
-  /* ---------- D) dead discard-pile face (window / mustDeck / normal) ---------- */
+  /* ---------- D) dead discard-pile face (grey = DEAD only: a not-live top;
+       the knock window and mustDeck show a live top in FULL color) ---------- */
   const deadBase = `
     const C = (id, rank, suit) => ({ id, rank, suit, joker: false });
     const seat = (name, count, down, isBot) => ({ name, rank: isBot ? null : 0, count, down, connected: true, isBot, tag: null });
@@ -191,19 +192,24 @@ const FIXTURE = `
   `;
   await page.evaluate(deadBase + `window.__setState(mk({ phase: 'window', window: { discarder: 1, nextSeat: 0, knocks: [], endsAt: Date.now() + 5000 } }), []);`);
   m = await page.evaluate(() => window.__measure());
-  console.log('  D1) window open: discard cls="' + m.discardCls + '", filter=' + m.discardFilter);
-  check('D1: knock window open -> discard face is dead (class + grayscale filter)',
-    m.discardCls.includes('deadcard') && m.discardFilter.includes('grayscale'));
+  console.log('  D1) window open, live top: discard cls="' + m.discardCls + '", filter=' + m.discardFilter);
+  check('D1: knock window open with a LIVE top -> discard face full color (it is being fought over)',
+    !m.discardCls.includes('deadcard') && (m.discardFilter === 'none' || m.discardFilter === ''));
   await page.evaluate(deadBase + `window.__setState(mk({ mustDeck: true }), []);`);
   m = await page.evaluate(() => window.__measure());
-  console.log('  D2) mustDeck draw: discard cls="' + m.discardCls + '", filter=' + m.discardFilter);
-  check('D2: my draw stage + mustDeck -> discard face is dead',
-    m.discardCls.includes('deadcard') && m.discardFilter.includes('grayscale'));
+  console.log('  D2) mustDeck draw, live top: discard cls="' + m.discardCls + '", filter=' + m.discardFilter);
+  check('D2: my draw stage + mustDeck with a LIVE top -> discard face full color',
+    !m.discardCls.includes('deadcard') && (m.discardFilter === 'none' || m.discardFilter === ''));
   await page.evaluate(deadBase + `window.__setState(mk({}), []);`);
   m = await page.evaluate(() => window.__measure());
   console.log('  D3) normal draw: discard cls="' + m.discardCls + '", filter=' + m.discardFilter);
   check('D3: normal takeable draw -> discard face full color',
     !m.discardCls.includes('deadcard') && (m.discardFilter === 'none' || m.discardFilter === ''));
+  await page.evaluate(deadBase + `window.__setState(mk({ discardLive: false }), []);`);
+  m = await page.evaluate(() => window.__measure());
+  console.log('  D4) not-live top: discard cls="' + m.discardCls + '", filter=' + m.discardFilter);
+  check('D4: pile top is NOT the live discard -> discard face is dead (class + grayscale filter)',
+    m.discardCls.includes('deadcard') && m.discardFilter.includes('grayscale'));
 
   await browser.close();
   server.close();

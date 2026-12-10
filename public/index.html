@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v23-discardfix -->
+<!-- bertha-client: select-laydown-v24-columns -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -99,7 +99,7 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 .selbadge{position:absolute; top:-7px; left:-7px; width:20px; height:20px; border-radius:50%; background:#00e0ff; color:#05303c; font-size:14px; font-weight:900; line-height:20px; text-align:center; border:2px solid #eafcff; box-shadow:0 2px 5px rgba(0,0,0,.55); z-index:5; pointer-events:none;}
 .card.lockedj{transform:rotate(180deg);}
 .lockbadge{position:absolute; top:-7px; right:-7px; background:var(--red); color:#fff; font-size:10px; font-weight:800; border-radius:999px; padding:2px 6px; box-shadow:0 2px 4px rgba(0,0,0,.5); z-index:3;}
-.movetag{position:absolute; bottom:2px; right:2px; background:#241708; color:var(--gold); font-size:9px; font-weight:800; padding:1px 5px; border-radius:99px; white-space:nowrap; z-index:4; box-shadow:0 1px 3px rgba(0,0,0,.5);}
+.movetag{position:absolute; top:2px; right:2px; background:#241708; color:var(--gold); font-size:9px; font-weight:800; padding:1px 5px; border-radius:99px; white-space:nowrap; z-index:4; box-shadow:0 1px 3px rgba(0,0,0,.5);}
 .mini{width:34px; height:48px; border-radius:5px;}
 .mini .tl{font-size:10px;} .mini .tl .su{font-size:8px;} .mini .pip{font-size:17px;} .mini .br{display:none;}
 /* mini joker: jester + JOKER on ONE line at a size that fits the 34px card.
@@ -183,18 +183,23 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 #board{display:grid; grid-template-columns:1fr 1fr; column-gap:8px; align-items:start;}
 .pilegroup{margin:2px 0; min-width:0;}
 .pilegroup .owner{font-size:12px; font-weight:800; color:var(--gold); margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
-.piles{display:flex; gap:6px; flex-wrap:wrap;}
-.pile{display:flex; position:relative; padding:2px 0;}
-/* board piles fan WIDE: a 17px visible pitch at the 40px card width,
-   so every covered card shows its full rank+suit corner. fanPile()
-   (FANPITCH) compresses the pitch inline for longer piles so a pile
-   always fits its grid column; this CSS value is the <=6-card pitch
-   and the pre-JS default. Sets and runs fan identically now. */
-.pile .card{margin-left:-23px;}
-.pile .card:first-child{margin-left:0;}
+.piles{display:flex; gap:6px; flex-wrap:wrap; align-items:flex-start;}
+.pile{display:flex; flex-direction:column; position:relative; padding:2px 0;}
+/* board piles are COLUMNS (approved layout A): each card sits one
+   pitch below the card above it, so every covered card's full
+   rank+suit corner stays exposed and the last card renders whole.
+   The pitch NEVER compresses, at any pile length — readability is
+   the point; a column is card-height + (n-1)*pitch tall and the
+   board's 48% cap + internal scroll absorbs the height. The pitch
+   is sized from the corner itself: at board size the .tl corner
+   (rank over suit) measures 27.2px tall, so the pitch is 28px and
+   margin-top = -(56 - 28). */
+#boardwrap .pile .card{margin-top:-28px;}
+#boardwrap .pile .card:first-child{margin-top:0;}
 .pile.sel{outline:2px dashed var(--gold); border-radius:10px;}
 /* board cards at 40x56 (~74% of hand size): big enough to read at a
-   glance, fanned tight enough that an owner's groups stay on one row */
+   glance, and narrow enough that an owner's pile columns stay side
+   by side in their grid cell */
 #boardwrap .card{width:40px; height:56px; border-radius:6px;}
 #boardwrap .card .tl{font-size:13px; top:2px; left:4px;}
 #boardwrap .card .tl .su{font-size:11px;}
@@ -205,17 +210,26 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 #boardwrap .card.joker .jk div:nth-child(2){font-size:8px !important; letter-spacing:.5px;}
 #boardwrap .card.joker .jk .word{font-size:9px; right:1px; top:3px; letter-spacing:1px;}
 #boardwrap .lockbadge{font-size:8px; padding:1px 4px; top:-5px; right:-5px;}
-#boardwrap .movetag{font-size:9px; bottom:2px; right:2px; padding:1px 4px;}
+#boardwrap .movetag{font-size:9px; top:2px; right:2px; padding:1px 4px;}
+/* a locked joker's card is rotated 180deg, which puts its lock badge
+   at the card's VISUAL bottom — in a column that strip is covered by
+   the next card, so a covered locked joker would not read as locked.
+   Anchoring the badge at the card's local bottom-left and
+   counter-rotating it lands it upright in the visual top-right,
+   inside the exposed strip, whether the joker is covered or last. */
+#boardwrap .card.lockedj .lockbadge{top:auto; right:auto; left:2px; bottom:2px; transform:rotate(180deg);}
 /* full-screen board viewer: hand-size cards, comfortable fan, grouped by
    owner; purely a viewer (no game actions inside) */
 #boardBigBody .pilegroup{margin:10px 0;}
 #boardBigBody .owner{font-size:15px; font-weight:800; color:var(--gold); margin-bottom:4px;}
-#boardBigBody .piles{display:flex; gap:10px; flex-wrap:wrap;}
-/* viewer fan: a 24px visible pitch at the 54px card width (fanPile
-   compresses longer piles against the viewer row width) */
-#boardBigBody .pile .card{margin-left:-30px;}
-#boardBigBody .pile .card:first-child{margin-left:0;}
-#boardBigBody .movetag{font-size:11px; padding:2px 6px; bottom:3px; right:3px;}
+#boardBigBody .piles{display:flex; gap:10px; flex-wrap:wrap; align-items:flex-start;}
+/* viewer columns: the same column layout at hand size. The 54x76
+   card's rank+suit corner measures 31.3px tall, so the pitch is
+   33px and margin-top = -(76 - 33); a column is 76 + (n-1)*33. */
+#boardBigBody .pile .card{margin-top:-43px;}
+#boardBigBody .pile .card:first-child{margin-top:0;}
+#boardBigBody .movetag{font-size:11px; padding:2px 6px; top:3px; right:3px;}
+#boardBigBody .card.lockedj .lockbadge{top:auto; right:auto; left:2px; bottom:2px; transform:rotate(180deg);}
 #midrow{display:flex; align-items:flex-start; gap:14px; justify-content:center; margin:2px 0;}
 .stackcol{display:flex; flex-direction:column; align-items:center; gap:4px;}
 .stackcol .lab{font-size:11px; letter-spacing:2px; font-weight:800; opacity:.8;}
@@ -947,55 +961,15 @@ function sizeBoard(g) {
   bw.style.height = h + 'px';
 }
 /* BOARDGROW-END */
-/* FANPITCH-BEGIN — board pile fan width. Piles fan WIDE so each covered
-   card's rank+suit corner is readable: the visible pitch targets 17px
-   on the board (40px cards) and 24px in the full-screen viewer (54px
-   cards). The pitch is budgeted per owner ROW: piles sharing a row
-   split its width, so the row's pitch is
-   (row width - gaps - one card width per pile) / (total fan steps),
-   capped at the target — a lone pile gets exactly
-   min(target, (column width - card width) / (n - 1)). Budgeting by row
-   is what keeps the fan purely horizontal in effect: a group that fit
-   on one line still fits on one line, so card heights, the board's top
-   edge and the grow-only height ratchet are completely unaffected.
-   The pitch is floored at 8px whenever that still fits the row, and
-   only drops below 8 (hard floor 4) when a row is so dense that 8px
-   cannot fit — fitting always wins, and at the floor the piles are
-   narrower than the old fan, so a row can never gain lines either.
-   The pile-picker rows (.playfan) are NOT fanned by this — their
-   captions identify the piles.
-   Extracted by scripts/test-drawtap.js (pitch units) and asserted
-   geometrically by scripts/geometry-drawtap.js */
-function bbFanRowPitch(counts, cardW, availW, maxPitch, gap) {
-  const k = counts.length;
-  if (!k || !(availW > cardW)) return maxPitch;
-  let spread = 0;
-  counts.forEach(n => { spread += Math.max(0, n - 1); });
-  if (!spread) return maxPitch;
-  const raw = (availW - gap * (k - 1) - cardW * k) / spread;
-  if (raw >= 8) return Math.min(maxPitch, raw);
-  return Math.max(4, raw); // absurdly dense row: fitting beats the 8px floor
-}
-function bbFanPitch(n, cardW, availW, maxPitch) {
-  return bbFanRowPitch([n], cardW, availW, maxPitch, 0);
-}
-function fanRow(row) {
-  const piles = [...row.children].filter(el => el.classList.contains('pile'));
-  if (!piles.length) return;
-  const inViewer = !!row.closest('#boardBigBody');
-  const firstCard = row.querySelector('.pile .card');
-  const cardW = (firstCard && firstCard.offsetWidth) || (inViewer ? 54 : 40);
-  const availW = row.clientWidth;
-  if (!(availW > cardW)) return; // hidden / pre-layout: the CSS pitch stands
-  const pitch = bbFanRowPitch(piles.map(p => p.children.length), cardW, availW, inViewer ? 24 : 17, inViewer ? 10 : 6);
-  piles.forEach(pile => {
-    const kids = pile.children;
-    for (let i = 1; i < kids.length; i++) kids[i].style.marginLeft = (pitch - cardW) + 'px';
-  });
-}
-function fanBoardIn(root) { if (root) root.querySelectorAll('.piles').forEach(fanRow); }
-window.addEventListener('resize', () => { fanBoardIn($('board')); if (typeof boardOn !== 'undefined' && boardOn) fanBoardIn($('boardBigBody')); });
-/* FANPITCH-END */
+/* COLUMNS — board piles render as vertical columns, pure CSS (see
+   the .pile rules): a fixed pitch sized to fully expose each covered
+   card's rank+suit corner (28px on the board, 33px in the viewer),
+   never compressed at any pile length. There is no JS fan machinery
+   anymore — the horizontal fan and its per-row pitch budgeting
+   (bbFanPitch / bbFanRowPitch / fanRow / fanBoardIn) were removed
+   with this redesign. The pile-picker rows (.playfan) keep their own
+   horizontal fan; their captions identify the piles.
+   Asserted geometrically by scripts/geometry-columns.js */
 function cardColor(c) {
   if (!c) return 'var(--cream)';
   if (c.joker) return 'var(--gold)';
@@ -1081,7 +1055,6 @@ function renderGame() {
       board.appendChild(grp);
     });
   }
-  fanBoardIn(board); // wide fan: set each pile's pitch to fit its column (horizontal only)
   sizeBoard(g); // grow-only board: set the explicit height from the content just rendered
   if (boardOn) renderBoardBig(); // the open viewer tracks live state
   // deck & discard
@@ -1193,7 +1166,6 @@ function renderBoardBig() {
     grp.appendChild(row);
     body.appendChild(grp);
   });
-  fanBoardIn(body); // wide fan at viewer pitch, compressed to the row width
 }
 $('btnBoard').onclick = () => bbToggleBoard();
 $('btnCloseBoard').onclick = () => bbSetBoard(false);

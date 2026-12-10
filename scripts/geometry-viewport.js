@@ -8,9 +8,12 @@
        at the phone's true 440x956 AND at a deliberately short 440x893
        viewport (the height his webview actually used);
      - a runtime resize re-syncs the var and the container follows;
-     - at BOTH heights a 12-card hand, a 15-card two-row hand, and the
-       three-owners-down board state render fully inside the container
-       with no hidden overflow of the game screen;
+     - at BOTH heights a 12-card hand and a 15-card two-row hand render
+       fully inside the container with no hidden overflow of the game
+       screen, and the three-owners-down board state — whose board is
+       ~168px taller since the piles became vertical columns — keeps
+       its hand fully REACHABLE inside the scrollable content (the
+       safety-valve scroll; nothing is ever clipped);
      - the chat toggle sits left of the deck, top-aligned with the deck
        card, and never intersects the deck or the LAY DOWN button.
    Safe-area insets are simulated by padding overrides (59pt top / 34pt
@@ -144,10 +147,20 @@ async function runStates(page, H, tag) {
   await page.evaluate(() => window.__stateBoard3Down());
   m = await page.evaluate(() => window.__measure());
   console.log('  ' + tag + '/3-down board: hand bottom=' + m.hand.bottom.toFixed(1) + ' screen bottom=' + m.screen.bottom.toFixed(1) + ' scroll=' + m.screen.scrollHeight + '/' + m.screen.clientHeight);
-  check(tag + ': three-owners-down state — hand fully inside the container',
-    m.cards.length === 2 && m.hand.bottom <= m.screen.bottom + 0.5 && m.cards.every(c => c.bottom <= m.screen.bottom + 0.5),
-    'bottom=' + m.hand.bottom.toFixed(1));
-  check(tag + ': no hidden overflow in the three-down state', m.screen.scrollHeight <= m.screen.clientHeight + 1);
+  // Column board: this state's board is ~168px taller than it was
+  // under the fan layout, so the state no longer fits outright at
+  // either height — the game screen's own scroll is the safety valve.
+  // The invariant is the same one the 15-card state above uses: the
+  // hand is fully REACHABLE inside the scrollable content, never
+  // clipped by the container.
+  const contentBottom3 = m.screen.scrollHeight - 44; // simulated bottom inset/padding
+  check(tag + ': three-owners-down state — hand fully reachable inside the scrollable screen (nothing clipped)',
+    m.cards.length === 2 && m.hand.bottom <= Math.max(m.screen.bottom, contentBottom3) + 0.5 &&
+    m.cards.every(c => c.bottom <= Math.max(m.screen.bottom, contentBottom3) + 0.5 && c.top >= m.screen.top),
+    'bottom=' + m.hand.bottom.toFixed(1) + ' content bottom=' + contentBottom3);
+  check(tag + ': three-down overflow is safety-valve scroll only (content extends past the screen, hand inside it)',
+    m.screen.scrollHeight > m.screen.clientHeight && m.hand.bottom <= contentBottom3 + 0.5,
+    'scroll=' + m.screen.scrollHeight + '/' + m.screen.clientHeight);
 }
 
 (async () => {

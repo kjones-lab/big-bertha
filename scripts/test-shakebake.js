@@ -352,8 +352,8 @@ check('client renders the Taken-by line', html.includes("g.lastDiscardTaker ? 'T
   check('FIX B: status sits directly above the deck/discard row in flow', order[0] > 0 && order[1] > order[0]);
 }
 
-check('client marker bumped', html.includes('bertha-client: select-laydown-v23-discardfix'));
-check('service-worker cache bumped to bertha-shell-v24', sw.includes("const CACHE = 'bertha-shell-v24';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v24-columns'));
+check('service-worker cache bumped to bertha-shell-v25', sw.includes("const CACHE = 'bertha-shell-v25';"));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL PASS');
 process.exit(failures ? 1 : 0);

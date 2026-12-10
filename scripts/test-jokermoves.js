@@ -7,13 +7,16 @@
    rendered when moves > 0, so a FRESH joker (0/3) showed nothing — the
    user laid down next to one and could not tell it from a 2/3.
    The fix: every unlocked run joker renders a "N/3" badge (0/3, 1/3,
-   2/3), pinned inside the card's bottom-right corner (z-indexed above
-   the fan overlap, like the lock badge); locked jokers keep the lock
-   treatment alone; set jokers never get a badge (they never move).
+   2/3), pinned inside the card's TOP-RIGHT corner — since the column
+   redesign the top strip is the part of a covered card that is always
+   exposed (the badge used to sit bottom-right, back when piles fanned
+   horizontally); locked jokers keep the lock treatment alone, with
+   the lock badge likewise landing in the exposed strip; set jokers
+   never get a badge (they never move).
    Checks: source pins + Playwright DOM/geometry (badge texts in the
-   board minis and the full-screen viewer, fan visibility via
-   elementFromPoint, and pile/board geometry identical with and without
-   the badge). Run: node scripts/test-jokermoves.js */
+   board minis and the full-screen viewer, column visibility via
+   elementFromPoint, and pile/board geometry identical with and
+   without the badge). Run: node scripts/test-jokermoves.js */
 'use strict';
 const fs = require('fs');
 const http = require('http');
@@ -38,16 +41,19 @@ check('board + viewer both render the badge from the run-joker moves expression'
 check('the old moves>0 gate is gone (a fresh 0/3 joker must show its badge)', !html.includes('e.moves > 0'));
 check('the badge text is the plain "N/3" form (no ↻ prefix)', !html.includes('↻'));
 check('cardEl still builds the badge as a .movetag element', html.includes("t.className = 'movetag'; t.textContent = opts.moves;"));
-check('badge CSS pins it inside the card bottom-right, above the fan (z-index)',
-  /\.movetag\{[^}]*bottom:2px; right:2px;[^}]*z-index:4;/.test(html));
+check('badge CSS pins it inside the card top-right, in the exposed strip (z-index)',
+  /\.movetag\{[^}]*top:2px; right:2px;[^}]*z-index:4;/.test(html));
 check('board-mini badge override keeps it inside the 40x56 card',
-  /#boardwrap \.movetag\{font-size:9px; bottom:2px; right:2px;/.test(html));
+  /#boardwrap \.movetag\{font-size:9px; top:2px; right:2px;/.test(html));
 check('viewer badge is sized up for the 54x76 cards',
   /#boardBigBody \.movetag\{font-size:11px;/.test(html));
+check('locked badge lands in the exposed strip at both board sites (local bottom-left + counter-rotation)',
+  /#boardwrap \.card\.lockedj \.lockbadge\{top:auto; right:auto; left:2px; bottom:2px; transform:rotate\(180deg\);/.test(html) &&
+  /#boardBigBody \.card\.lockedj \.lockbadge\{top:auto; right:auto; left:2px; bottom:2px; transform:rotate\(180deg\);/.test(html));
 check('the view payload already carried moves (no server change needed)',
   serverSrc.includes('moves: e.moves, locked: e.moves >= 3'));
-check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v23-discardfix'));
-check('service-worker cache bumped to bertha-shell-v24', sw.includes("const CACHE = 'bertha-shell-v24';"));
+check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v24-columns'));
+check('service-worker cache bumped to bertha-shell-v25', sw.includes("const CACHE = 'bertha-shell-v25';"));
 
 /* ---------- DOM / geometry ---------- */
 const PUB = path.join(ROOT, 'public');
@@ -144,8 +150,8 @@ const FIXTURE = `
       !!bigTag && bigTag.tagFont === '11px', bigTag && bigTag.tagFont);
     await page.click('#btnCloseBoard');
 
-    /* ----- fan geometry: badge visible mid-fan, zero layout effect ----- */
-    const stageFan = (withJoker) => page.evaluate((wj) => {
+    /* ----- column geometry: badge visible mid-column, zero layout effect ----- */
+    const stageCol = (withJoker) => page.evaluate((wj) => {
       const { __baseGame: bg, __pile: P, __E: E, __JE: JE } = window;
       const mid = wj ? JE(7, 1) : E(7, 'h');
       window.__setState(bg({
@@ -163,7 +169,7 @@ const FIXTURE = `
       if (jc) {
         const jr = jc.getBoundingClientRect();
         out.jokerRect = { left: jr.left, right: jr.right, top: jr.top, bottom: jr.bottom };
-        out.nextLeft = cards[3].getBoundingClientRect().left;
+        out.nextTop = cards[3].getBoundingClientRect().top;
         const tag = jc.querySelector('.movetag');
         if (tag) {
           const tr = tag.getBoundingClientRect();
@@ -175,22 +181,23 @@ const FIXTURE = `
       }
       return out;
     }, withJoker);
-    const withB = await stageFan(true);
-    check('fan: the mid-fan joker (not the last card) carries the "1/3" badge',
+    const withB = await stageCol(true);
+    check('column: the mid-column joker (not the last card) carries the "1/3" badge',
       withB.tagText === '1/3', JSON.stringify(withB));
-    check('fan: the next card really overlaps the joker card box (fan cover exists)',
-      withB.nextLeft < withB.jokerRect.right, 'nextLeft=' + withB.nextLeft + ' jokerRight=' + withB.jokerRect.right);
-    check('fan: badge box sits INSIDE its card (bottom-right corner)',
+    check('column: the next card really overlaps the joker card box from below (cover exists)',
+      withB.nextTop > withB.jokerRect.top && withB.nextTop < withB.jokerRect.bottom,
+      'nextTop=' + withB.nextTop + ' joker ' + withB.jokerRect.top + '..' + withB.jokerRect.bottom);
+    check('column: badge box sits INSIDE its card\'s exposed top strip (top-right)',
       !!withB.tagRect && withB.tagRect.left >= withB.jokerRect.left - 0.5 && withB.tagRect.right <= withB.jokerRect.right + 0.5 &&
-      withB.tagRect.top >= withB.jokerRect.top - 0.5 && withB.tagRect.bottom <= withB.jokerRect.bottom + 0.5,
-      JSON.stringify(withB.tagRect) + ' vs card ' + JSON.stringify(withB.jokerRect));
-    check('fan: badge is the topmost element at its center — visible above the fan overlap',
+      withB.tagRect.top >= withB.jokerRect.top - 0.5 && withB.tagRect.bottom <= withB.nextTop + 0.5,
+      JSON.stringify(withB.tagRect) + ' vs card ' + JSON.stringify(withB.jokerRect) + ' strip ends ' + withB.nextTop);
+    check('column: badge is the topmost element at its center — visible in the exposed strip',
       withB.tagHit === true);
-    const noB = await stageFan(false);
-    check('fan: pile geometry identical with and without the badge',
+    const noB = await stageCol(false);
+    check('column: pile geometry identical with and without the badge',
       Math.abs(withB.pileW - noB.pileW) <= 1 && Math.abs(withB.pileH - noB.pileH) <= 1,
       'pile ' + withB.pileW + 'x' + withB.pileH + ' vs ' + noB.pileW + 'x' + noB.pileH);
-    check('fan: board top/height identical with and without the badge (grow-only sizing untouched)',
+    check('column: board top/height identical with and without the badge (grow-only sizing untouched)',
       Math.abs(withB.boardTop - noB.boardTop) <= 1 && Math.abs(withB.boardH - noB.boardH) <= 1,
       'board ' + withB.boardTop + '/' + withB.boardH + ' vs ' + noB.boardTop + '/' + noB.boardH);
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-/* Live-geometry checks for direct-manipulation draw + the wide board
-   fan, at a real 390x844 phone viewport:
+/* Live-geometry checks for direct-manipulation draw, at a real
+   390x844 phone viewport:
    - the Draw / Take buttons are absent from #actions in the draw stage;
    - tapping the deck sends the deck-draw act, tapping the discard
      sends the pile-draw act ('discard', or 'flip' while the flip card
@@ -12,12 +12,9 @@
    - the gold drawtap glow sits on the deck whenever the viewer may
      draw and on the discard only when its tap would take;
    - the hand does not move between the draw stage and the act stage
-     (the actions row keeps its fixed 66px);
-   - board piles fan at a 17px pitch (viewer: 24px), a 12-card run
-     compresses to fit its column with no horizontal overflow, covered
-     cards' rank+suit corners sit inside the visible strip, and a
-     mid-fan run joker's move badge stays the topmost element at its
-     center (z-index above the fan).
+     (the actions row keeps its fixed 66px).
+   (The wide-fan geometry that used to live here was retired when the
+   board piles became vertical columns — see geometry-columns.js.)
    Run: node scripts/geometry-drawtap.js  (exit 1 on any failure) */
 'use strict';
 const fs = require('fs');
@@ -72,9 +69,6 @@ const FIXTURE = `
     flip: () => baseGame({ phase: 'flip', stage: null, flipCard: AS, discardTop: null, lastDiscard: null, lastDiscardKind: 'flip' }),
     win: () => baseGame({ phase: 'window', stage: null, discardTop: AS, lastDiscard: AS, window: { discarder: 1, nextSeat: 2, knocks: [], card: AS } }),
     subDraw: () => { const g = baseGame({}); g.seats[0] = seat('Kyle', 11, false, false, { substituted: true }); return g; },
-    fan4: () => baseGame({ piles: [run(0, 'h', [5, 6, 7, 8])] }),
-    fan12: () => baseGame({ piles: [run(0, 's', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])] }),
-    fanJoker: () => baseGame({ piles: [{ owner: 0, type: 'run', entries: [E(5, 'h'), E(6, 'h'), E(7, 'h', { joker: true, moves: 1 }), E(8, 'h')] }] }),
   };
   window.__setState = game => { view = { mode: 'single', you: 0, game }; selected = new Set(); selOrder = []; show('scr-game'); renderGame(); };
   window.__wrapSend = () => {
@@ -97,33 +91,7 @@ const FIXTURE = `
       drawActs: window.__drawActs(),
     };
   };
-  window.__fan = (rootSel) => {
-    const pile = document.querySelector(rootSel + ' .pile');
-    if (!pile) return null;
-    const cards = [...pile.children];
-    const row = pile.closest('.piles');
-    const lefts = cards.map(c => c.getBoundingClientRect().left);
-    const badge = pile.querySelector('.movetag');
-    let badgeTop = null;
-    if (badge) {
-      const b = badge.getBoundingClientRect();
-      const el = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
-      badgeTop = el === badge;
-    }
-    return {
-      n: cards.length,
-      pileW: pile.getBoundingClientRect().width,
-      rowW: row ? row.clientWidth : 0,
-      pitch: cards.length > 1 ? lefts[1] - lefts[0] : 0,
-      cornersVisible: cards.slice(0, -1).every((c, i) => {
-        const tl = c.querySelector('.tl');
-        if (!tl) return false;
-        return tl.getBoundingClientRect().right <= lefts[i + 1] + 2;
-      }),
-      badgeText: badge ? badge.textContent : null,
-      badgeTop,
-    };
-  };`;
+  window.__noop = true;`;
 
 (async () => {
   await new Promise(res => server.listen(8995, '127.0.0.1', res));
@@ -208,39 +176,6 @@ const FIXTURE = `
     p = await probe();
     check(label + ': tapping deck and discard sends no draw act', p.drawActs.length === 0, JSON.stringify(p.drawActs));
   }
-
-  /* ---- the wide fan: board ---- */
-  await set('fan4');
-  let f = await page.evaluate(() => window.__fan('#board'));
-  check('board 4-card pile fans at a 17px pitch', close(f.pitch, 17, 1.5), 'pitch=' + f.pitch.toFixed(1));
-  check('board 4-card pile width reflects the pitch (40 + 3x17)', close(f.pileW, 91, 3), 'w=' + f.pileW.toFixed(1));
-  check('covered cards show their full rank+suit corner inside the visible strip', f.cornersVisible);
-
-  await set('fan12');
-  f = await page.evaluate(() => window.__fan('#board'));
-  const bw = await page.evaluate(() => { const w = document.getElementById('boardwrap'); return { sw: w.scrollWidth, cw: w.clientWidth }; });
-  check('board 12-card run compresses: pile fits its column', f.pileW <= f.rowW + 1, 'pile=' + f.pileW.toFixed(1) + ' row=' + f.rowW);
-  check('board 12-card run: pitch is the compression value, below 17 and at/above the 8px floor',
-    f.pitch < 17 && f.pitch >= 8, 'pitch=' + f.pitch.toFixed(2));
-  check('board: no horizontal overflow from the wide fan', bw.sw <= bw.cw + 1, 'scroll=' + bw.sw + ' client=' + bw.cw);
-
-  /* ---- mid-fan joker badge stays visible at the new pitch ---- */
-  await set('fanJoker');
-  f = await page.evaluate(() => window.__fan('#board'));
-  check('mid-fan run joker shows its move badge (1/3)', f.badgeText === '1/3', 'badge=' + f.badgeText);
-  check('move badge is the topmost element at its center (paints above the fan)', f.badgeTop === true);
-
-  /* ---- the wide fan: full-screen viewer ---- */
-  await set('fan4');
-  await page.click('#btnBoard');
-  await page.waitForTimeout(200);
-  f = await page.evaluate(() => window.__fan('#boardBigBody'));
-  check('viewer 4-card pile fans at a 24px pitch', close(f.pitch, 24, 1.5), 'pitch=' + f.pitch.toFixed(1));
-  check('viewer covered cards show their full corner', f.cornersVisible);
-  await page.evaluate(() => window.__setState(window.__S.fan12()));
-  await page.waitForTimeout(150);
-  f = await page.evaluate(() => window.__fan('#boardBigBody'));
-  check('viewer 12-card run compresses to fit its row', f.pileW <= f.rowW + 1, 'pile=' + f.pileW.toFixed(1) + ' row=' + f.rowW);
 
   await browser.close();
   server.close();

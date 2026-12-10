@@ -270,7 +270,9 @@ function validateGrouping(hand, contract, groups) {
 
 /* Pile plays: enumerate legal plays of one hand card onto a pile.
    Returns list of play descriptors:
-   {kind:'set-add'} | {kind:'run-extend', as} | {kind:'run-replace', jokerId, newAs|null-options} */
+   {kind:'set-add'} | {kind:'run-extend', as} | {kind:'run-replace', jokerId, jokerNewAsOptions}
+   A submitted run-replace play carries jokerNewAs: the end slot the
+   player chose for the freed joker (validated in applyPilePlay). */
 function pilePlaysFor(card, pile) {
   const plays = [];
   if (pile.type === 'set') {
@@ -943,6 +945,26 @@ function applyPilePlay(game, seatIdx, play) {
   const legal = pilePlaysFor(card, pileView(pile));
   const match = legal.find(p => p.kind === play.kind && (p.kind !== 'run-extend' || p.as === play.as) && (p.kind !== 'run-replace' || p.jokerId === play.jokerId));
   if (!match) return false;
+  /* A run-replace frees the pile's joker, and the REPLACER chooses its
+     new home (one of the run's end slots). The choice rides the play as
+     jokerNewAs — the slot value the freed joker will represent. It is
+     settled HERE, against the pile as it stands at this step, before
+     anything mutates: a supplied choice outside the legal set rejects
+     the play, and with two legal homes an unchosen play is rejected
+     too. The only unchosen placement is the forced one — exactly one
+     legal end (an ace-bounded run), where the joker simply goes there. */
+  let jokerDest = null;
+  if (match.kind === 'run-replace') {
+    const opts = match.jokerNewAsOptions;
+    if (play.jokerNewAs != null) {
+      if (!opts.includes(play.jokerNewAs)) return false;
+      jokerDest = play.jokerNewAs;
+    } else if (opts.length === 1) {
+      jokerDest = opts[0];
+    } else {
+      return false;
+    }
+  }
   s.hand.splice(ci, 1);
   if (card.joker) s.jokersUsed++;
   if (match.kind === 'set-add') {
@@ -953,10 +975,9 @@ function applyPilePlay(game, seatIdx, play) {
   } else if (match.kind === 'run-replace') {
     const jIdx = pile.entries.findIndex(e => e.card.id === match.jokerId);
     const jEntry = pile.entries[jIdx];
-    const newAs = (play.jokerNewAs && match.jokerNewAsOptions.includes(play.jokerNewAs)) ? play.jokerNewAs : match.jokerNewAsOptions[0];
     pile.entries.splice(jIdx, 1);
     pile.entries.push({ card, as: jEntry.as, moves: 0 });
-    pile.entries.push({ card: jEntry.card, as: newAs, moves: jEntry.moves + 1 });
+    pile.entries.push({ card: jEntry.card, as: jokerDest, moves: jEntry.moves + 1 });
     pile.entries.sort((a, b) => a.as - b.as);
   }
   game.playsLeft--;
@@ -1583,7 +1604,14 @@ function botPilePlays(game, seatIdx, done) {
   later(game, R(1100, 1900), () => {
     if (game.phase !== 'turn' || game.turn !== seatIdx) return;
     if (!seatBotControlled(s)) return;
-    applyPilePlay(game, seatIdx, plays[0]);
+    const play = plays[0];
+    if (play.kind === 'run-replace' && play.jokerNewAs == null) {
+      // the server no longer auto-places a freed joker when two ends
+      // are legal, so the bot names its choice explicitly — its
+      // long-standing preference, the first legal end (the low end)
+      play.jokerNewAs = play.jokerNewAsOptions[0];
+    }
+    applyPilePlay(game, seatIdx, play);
     broadcastRoom(game.room);
     if (game.phase === 'turn') botPilePlays(game, seatIdx, done + 1);
   });

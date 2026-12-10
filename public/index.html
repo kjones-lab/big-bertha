@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v24-columns -->
+<!-- bertha-client: select-laydown-v25-jokerpick -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1419,8 +1419,11 @@ function maybeAskPlays() { /* plays are requested explicitly via the PLAY ON A P
    (kind / as / jokerId / jokerNewAsOptions) plus the view's pile data —
    no legality is re-derived here, and the descriptor sent back is the
    server's own. A run-replace expands to one option per legal joker
-   landing spot (the joker's new home is chosen in this same picker, as
-   before). Captions are FACTUAL ONLY: what the card becomes and where
+   landing spot, and each option's caption names where the freed joker
+   goes (the card it becomes and the end it takes); a replace with a
+   single legal landing states that forced move instead. The server
+   requires the choice: an unchosen two-way replace is rejected.
+   Captions are FACTUAL ONLY: what the card becomes and where
    it lands — never advice, never point values.
    Extracted by scripts/test-picker.js */
 const PICKER_ORDINALS = { 4: 'fourth', 5: 'fifth', 6: 'sixth', 7: 'seventh', 8: 'eighth', 9: 'ninth', 10: 'tenth', 11: 'eleventh', 12: 'twelfth' };
@@ -1440,8 +1443,15 @@ function pickerRunCaption(card, pile, play) {
   const lo = pile.entries[0].as;
   return name + ' — adds the ' + bbCardName(card) + ' at the ' + (play.as < lo ? 'low' : 'high') + ' end';
 }
-function pickerReplaceCaption(pile) {
-  return 'Run of ' + SUIT_GLYPH[pile.suit] + ' — replaces the Joker (you place the freed Joker next)';
+/* Where a freed joker lands, stated factually: with two legal ends
+   each choice names the card the joker becomes and which end it takes
+   ("Joker becomes the 5♠ — low end"); with one legal end the caption
+   simply states the forced move ("Joker moves to the 5♠"). */
+function pickerReplaceCaption(pile, nas, multi) {
+  const name = 'Run of ' + SUIT_GLYPH[pile.suit];
+  const dest = rankLabel(nas === 14 ? 1 : nas) + SUIT_GLYPH[pile.suit];
+  if (!multi) return name + ' — replaces the Joker — Joker moves to the ' + dest;
+  return name + ' — Joker becomes the ' + dest + ' — ' + (nas < pile.entries[0].as ? 'low' : 'high') + ' end';
 }
 /* The slot a run-replace takes: the joker entry whose `as` the played
    card assumes (an ace can sit at 1 or 14). Entries carry no card ids
@@ -1489,7 +1499,7 @@ function playOptions(g, card, plays) {
       const slot = pickerReplaceSlot(pile, card, claimed);
       (p.jokerNewAsOptions || []).forEach(nas => {
         const play = { ...p, jokerNewAs: nas };
-        out.push({ play, pile, caption: pickerReplaceCaption(pile), fan: pickerFan(pile, play, slot, nas) });
+        out.push({ play, pile, caption: pickerReplaceCaption(pile, nas, p.jokerNewAsOptions.length > 1), fan: pickerFan(pile, play, slot, nas) });
       });
     }
   });

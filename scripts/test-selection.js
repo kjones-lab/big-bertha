@@ -124,8 +124,8 @@ check('renderActions no longer drives a selection-count row', !html.includes('se
 check('the per-card selection visuals stay: cyan outline + ✓ badge classes intact',
   html.includes('.card.sel{') && html.includes('.selbadge{'));
 check('old uninformative discard alert is gone', !html.includes('Select exactly one card to discard.'));
-check('client marker bumped', html.includes('bertha-client: select-laydown-v24-columns'));
-check('service-worker cache bumped to bertha-shell-v25', sw.includes("const CACHE = 'bertha-shell-v25';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v25-jokerpick'));
+check('service-worker cache bumped to bertha-shell-v26', sw.includes("const CACHE = 'bertha-shell-v26';"));
 
 /* ---- self-heal + gesture hardening (source assertions) ---- */
 const pruneCount = html.split('selected.forEach(id => { if (!ids.has(id)) selected.delete(id); });').length - 1;

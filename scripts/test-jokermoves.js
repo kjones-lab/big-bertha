@@ -52,8 +52,8 @@ check('locked badge lands in the exposed strip at both board sites (local bottom
   /#boardBigBody \.card\.lockedj \.lockbadge\{top:auto; right:auto; left:2px; bottom:2px; transform:rotate\(180deg\);/.test(html));
 check('the view payload already carried moves (no server change needed)',
   serverSrc.includes('moves: e.moves, locked: e.moves >= 3'));
-check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v24-columns'));
-check('service-worker cache bumped to bertha-shell-v25', sw.includes("const CACHE = 'bertha-shell-v25';"));
+check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v25-jokerpick'));
+check('service-worker cache bumped to bertha-shell-v26', sw.includes("const CACHE = 'bertha-shell-v26';"));
 
 /* ---------- DOM / geometry ---------- */
 const PUB = path.join(ROOT, 'public');

@@ -113,8 +113,10 @@ const track = opts => { opts.forEach(o => allCaptions.push(o.caption)); return o
   const g = { piles: [pile], seats: SEATS };
   const opts = track(playOptions(g, C(5, 7, 's'), [{ cardId: 5, pileId: 19, kind: 'run-replace', jokerId: 70, jokerNewAsOptions: [5, 10] }]));
   check('(g) one option per joker landing spot', opts.length === 2 && opts[0].play.jokerNewAs === 5 && opts[1].play.jokerNewAs === 10);
-  check('(g) caption: "Run of ♠ — replaces the Joker (you place the freed Joker next)"',
-    opts.every(o => o.caption === 'Run of ♠ — replaces the Joker (you place the freed Joker next)'), opts[0].caption);
+  check('(g) each caption names the card the joker becomes and the end it takes',
+    opts[0].caption === 'Run of ♠ — Joker becomes the 5♠ — low end' &&
+    opts[1].caption === 'Run of ♠ — Joker becomes the 10♠ — high end',
+    opts.map(o => o.caption).join(' | '));
   const fan5 = opts[0].fan, fan10 = opts[1].fan;
   check('(g) joker-to-low fan: [moved joker, 6, GHOST, 8, 9]',
     fan5.length === 5 && fan5[0].moved === true && fan5[0].e.joker === true && fan5[1].e.rank === 6 && fan5[2].ghost === true && fan5[3].e.rank === 8 && fan5[4].e.rank === 9,
@@ -131,6 +133,8 @@ const track = opts => { opts.forEach(o => allCaptions.push(o.caption)); return o
   check('(h) ace replace: ghost in the as-1 slot, freed joker appended at 5',
     opts.length === 1 && opts[0].fan.length === 5 && opts[0].fan[0].ghost === true && opts[0].fan[4].moved === true,
     JSON.stringify(opts[0].fan.map(it => it.ghost ? 'G' : it.moved ? 'J!' : it.e.rank)));
+  check('(h) single legal landing: the caption states the forced move',
+    opts[0].caption === 'Run of ♠ — replaces the Joker — Joker moves to the 5♠', opts[0].caption);
 }
 /* (i) grouping: viewer's piles first, then owners in seat order */
 {
@@ -178,8 +182,8 @@ check('no-play texts kept (single + batch)',
 check('batch chosen-row state is the .sel row class (not a gold button)',
   fnBody(html, 'function renderBatchPlays', 'renderBatchPlays').includes("row.classList.add('sel')") &&
   /\.playrow\.sel\{[^}]*outline:3px solid var\(--gold\)/.test(html));
-check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v24-columns'));
-check('service-worker cache bumped to bertha-shell-v25', sw.includes("const CACHE = 'bertha-shell-v25';"));
+check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v25-jokerpick'));
+check('service-worker cache bumped to bertha-shell-v26', sw.includes("const CACHE = 'bertha-shell-v26';"));
 
 /* ================= Part 2: Chromium DOM + geometry ================= */
 const PUB = path.join(root, 'public');
@@ -279,8 +283,8 @@ const FIXTURE = `
     d = await page.evaluate(() => ({ fans: window.__rows().map(r => window.__fanTokens(r)), caps: window.__caps() }));
     check('DOM replace: two rows, ghost sits in the joker slot in both',
       d.fans.length === 2 && d.fans[0].join(',') === 'J,6,G,8,9' && d.fans[1].join(',') === '6,G,8,9,J', JSON.stringify(d.fans));
-    check('DOM replace: caption is the factual replacement form',
-      d.caps.every(c => c === 'Run of ♠ — replaces the Joker (you place the freed Joker next)'), d.caps.join('|'));
+    check('DOM replace: each row\'s caption names the joker\'s destination',
+      d.caps.join('|') === 'Run of ♠ — Joker becomes the 5♠ — low end|Run of ♠ — Joker becomes the 10♠ — high end', d.caps.join('|'));
     await page.click('#playsBody .playrow >> nth=0');
     d = await page.evaluate(() => ({ sent: window.__sent[window.__sent.length - 1] }));
     check('DOM replace: the chosen joker landing rides the descriptor (jokerNewAs 5)',
@@ -314,6 +318,30 @@ const FIXTURE = `
     check('DOM batch: confirm sends pilePlays in selection order and closes',
       d.sent.length === 1 && d.sent[0].a === 'pilePlays' && d.sent[0].plays.length === 2 &&
       d.sent[0].plays[0].pileId === 11 && d.sent[0].plays[1].pileId === 13 && d.sent[0].plays[1].as === 4 && !d.on,
+      JSON.stringify(d.sent));
+
+    /* batch flow with a two-way joker replace: the placement is an
+       inline per-card choice and CONFIRM stays gated until it is made */
+    await page.evaluate(() => { window.__sent = []; renderBatchPlays({ ids: [101, 103], results: {
+      101: [{ cardId: 101, pileId: 11, kind: 'set-add' }],
+      103: [{ cardId: 103, pileId: 14, kind: 'run-replace', jokerId: 70, jokerNewAsOptions: [5, 10] }],
+    } }); });
+    d = await page.evaluate(() => ({
+      rows: window.__rows().length, caps: window.__caps(),
+      confirmDisabled: document.querySelector('#btnConfirmPlays').disabled,
+    }));
+    check('DOM batch replace: two placement rows for the replace card, captions name both ends',
+      d.rows === 3 && d.caps[1] === 'Run of ♠ — Joker becomes the 5♠ — low end' && d.caps[2] === 'Run of ♠ — Joker becomes the 10♠ — high end',
+      JSON.stringify(d.caps));
+    check('DOM batch replace: CONFIRM gated until the placement is chosen', d.confirmDisabled === true);
+    await page.click('#playsBody .playrow >> nth=2');
+    d = await page.evaluate(() => ({ confirmDisabled: document.querySelector('#btnConfirmPlays').disabled }));
+    check('DOM batch replace: choosing the high-end placement enables CONFIRM', d.confirmDisabled === false);
+    await page.click('#btnConfirmPlays');
+    d = await page.evaluate(() => ({ sent: window.__sent }));
+    check('DOM batch replace: the sent batch carries the chosen jokerNewAs (10)',
+      d.sent.length === 1 && d.sent[0].a === 'pilePlays' && d.sent[0].plays.length === 2 &&
+      d.sent[0].plays[1].kind === 'run-replace' && d.sent[0].plays[1].jokerNewAs === 10,
       JSON.stringify(d.sent));
 
     /* long option list: modal scrolls internally, rows never overflow */

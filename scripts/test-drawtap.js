@@ -107,8 +107,8 @@ check('pile-picker fan (.playfan) is untouched by the column redesign',
 check('rulebook describes the tap (shared with the tutorial RULE BOOK)',
   html.includes("tap the deck, or tap the live discard to take it when it's offered") &&
   html.includes('may tap the flip card to take it, or tap the deck to draw instead'));
-check('client marker bumped', html.includes('bertha-client: select-laydown-v24-columns'));
-check('service-worker cache bumped to bertha-shell-v25', sw.includes("const CACHE = 'bertha-shell-v25';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v25-jokerpick'));
+check('service-worker cache bumped to bertha-shell-v26', sw.includes("const CACHE = 'bertha-shell-v26';"));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL CHECKS PASSED');
 process.exit(failures ? 1 : 0);

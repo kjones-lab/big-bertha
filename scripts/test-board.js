@@ -4,8 +4,11 @@
    - bbStanding: place medal + cumulative total per seat (points are BAD,
      ties share the place), hidden until at least one round is scored.
    - bbBoardHeight / sizeBoard: the STABLE GROW-ONLY board — base 140px,
-     grows to content, capped at ~48% of the app height, ratcheted per
-     round so it never shrinks mid-round, reset when the round changes.
+     then a deterministic height that is a function of HOW MANY OWNERS
+     ARE DOWN only (owner rows are the unit of growth; the density
+     class steps down at 3 and 4 owners), ratcheted per round so it
+     never shrinks mid-round, reset when the round changes. No cap and
+     no internal scroll: the height is owner-bounded by construction.
    - the tap-to-expand board viewer + BOARD/HIDE BOARD top-bar toggle,
      all driven by one bbSetBoard state.
    - board cards at 40x56, the slim takeback bar, the knock glow +
@@ -55,26 +58,41 @@ const seat = (total, scored) => ({ total, roundScores: scored ? [total] : [] });
 check('standing pill is rendered into the seat meta', html.includes("'<span class=\"standpill\">' + bbStanding(g.seats, i) + '</span>'") || html.includes('standpill'));
 check('standing pill styling exists (compact, gold)', /\.standpill\{[^}]*border:1px solid rgba\(242,177,52,\.5\)/.test(html) && /\.standpill\{[^}]*white-space:nowrap/.test(html));
 
-/* ============ grow-only board math (Item 2a amendment) ============ */
+/* ============ grow-only board math (owner-count model) ============ */
 const growSrc = block(html, '/* BOARDGROW-BEGIN', '/* BOARDGROW-END */', 'BOARDGROW');
-const growApi = new Function(growSrc + '\nreturn { bbBoardHeight, BOARD_BASE_H };')();
+const growApi = new Function(growSrc + '\nreturn { bbBoardHeight, bbBoardDensity, BOARD_BASE_H, BB_ROW_H };')();
 check('board base height is 140', growApi.BOARD_BASE_H === 140);
-check('empty board -> base height', growApi.bbBoardHeight(0, 844) === 140 && growApi.bbBoardHeight(100, 844) === 140);
-check('board grows to fit content', growApi.bbBoardHeight(300, 844) === 300);
-check('board caps at 48% of app height (844 -> 405)', growApi.bbBoardHeight(900, 844) === 405, String(growApi.bbBoardHeight(900, 844)));
-check('board caps at 48% of app height (640 -> 307)', growApi.bbBoardHeight(900, 640) === 307, String(growApi.bbBoardHeight(900, 640)));
+check('empty board -> base height', growApi.bbBoardHeight(0) === 140);
+check('board height takes the owners-down count ONLY (no content/app-height inputs)',
+  growApi.bbBoardHeight.length === 1 && growSrc.includes('const owners = new Set((g.piles || []).map(p => p.owner)).size;'));
+check('density steps down deterministically: 0-2 owners std, 3 snug, 4 compact',
+  growApi.bbBoardDensity(0) === 'std' && growApi.bbBoardDensity(2) === 'std' &&
+  growApi.bbBoardDensity(3) === 'snug' && growApi.bbBoardDensity(4) === 'compact');
+check('height is owners x the class row height + wrap chrome, floored at base',
+  growApi.bbBoardHeight(1) === 140 && // 1 x 81 + 14 = 95 -> base floor
+  growApi.bbBoardHeight(2) === 2 * 81 + 14 &&
+  growApi.bbBoardHeight(3) === 3 * 56 + 14 &&
+  growApi.bbBoardHeight(4) === 4 * 40 + 14,
+  [1, 2, 3, 4].map(n => growApi.bbBoardHeight(n)).join('/'));
+check('height is bounded by the four-owner maximum — pile length cannot stretch it',
+  growApi.bbBoardHeight(4) === 174 && growApi.BB_ROW_H.compact === 40);
 check('sizeBoard ratchets per round and resets on round change',
   growSrc.includes('if (boardGrowRound !== g.round) { boardGrowRound = g.round; boardGrowMax = 0; }') &&
   growSrc.includes('if (h > boardGrowMax) boardGrowMax = h; else h = boardGrowMax;') &&
   growSrc.includes("bw.style.height = h + 'px';"));
 check('renderGame sizes the board on every render', html.includes('sizeBoard(g);'));
+check('renderGame applies the density class from the same owners-down count',
+  html.includes("const density = bbBoardDensity(ownerCount);") && html.includes("bwEl.classList.add('bd-' + density);"));
 check('#boardwrap is OUT of the flex shock-absorber role (flex:none, no flex:1/min-height squeeze)',
   /#boardwrap\{[^}]*flex:none/.test(html) && !/#boardwrap\{[^}]*flex:1/.test(html));
-check('#boardwrap scrolls internally beyond the cap', /#boardwrap\{[^}]*overflow-y:auto/.test(html));
+check('#boardwrap does NOT scroll internally (owner-bounded height, overflow hidden)',
+  /#boardwrap\{[^}]*overflow:hidden/.test(html) && !/#boardwrap\{[^}]*overflow-y:auto/.test(html));
 check('empty board keeps its centered BOARD label', html.includes('No one is down yet.'));
 
 /* ============ board cards + seat compaction + slim takeback (2b) ============ */
-check('board cards are 40x56', /#boardwrap \.card\{width:40px; height:56px/.test(html));
+check('board cards are 40x56 in the roomy density class, 28x40 in snug/compact',
+  /#boardwrap \.card\{width:40px; height:56px/.test(html) &&
+  /#boardwrap\.bd-snug \.card, #boardwrap\.bd-compact \.card\{width:28px; height:40px/.test(html));
 check('seat badges never wrap (NOT DOWN stays on one line)', /\.badge\{[^}]*white-space:nowrap/.test(html));
 check('takeback bar is the slim single-row bar', /#takebackbar\{[^}]*padding:4px 8px/.test(html) && /#takebackbar\{[^}]*font-size:12\.5px/.test(html));
 
@@ -122,7 +140,7 @@ check('rank edit prompts and validates 0-100 before sending',
 
 /* ============ Item 5 leftovers ============ */
 check('no selection-count row remains anywhere', !html.includes('id="selcount"') && !html.includes('selcountTxt') && !html.includes('btnClearSel'));
-check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v25-jokerpick'));
+check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v26-fans'));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL CHECKS PASSED');
 process.exit(failures ? 1 : 0);

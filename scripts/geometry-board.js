@@ -8,8 +8,9 @@
    - fewer piles mid-round: height does NOT shrink (ratchet);
    - takeback bar shown/hidden: board height and top unchanged;
    - new round: back to base;
-   - huge board: height == cap (48% of app height), inner content
-     scrolls, hand still reachable via the screen safety-valve scroll;
+   - worst-case board (4 owners x 3 piles x 10 cards): height == the
+     owner-count bound (174) — pile length cannot stretch it — with
+     NO internal scroll, hand still reachable via the safety valve;
    - viewer: BOARD toggle label sync, board tap, CLOSE, all piles at
      hand size;
    - knock glow + hand: knocker's seat only, seat geometry identical
@@ -111,26 +112,24 @@ async function boardSuite(page, tag, padBottom) {
   await page.evaluate(() => window.__setState(window.__baseGame({ round: 2, piles: [] })));
   m = await M();
   check(tag + ': a new round resets the board to base height', Math.abs(m.h - 140) <= 1, 'h=' + m.h);
-  // 6) huge board hits the cap and scrolls internally; hand reachable
+  // 6) worst case: 4 owners x 3 piles x 10 cards — the height is the
+  // owner-count bound, pile length cannot stretch it, no internal scroll
   const cap = await page.evaluate(() => {
     const piles = [];
-    const counts = [12, 12, 9, 9];
-    counts.forEach((n, owner) => {
-      for (let k = 0; k < n; k++) {
-        piles.push(k % 2 ? window.__mkRun(owner, ['h', 's', 'd', 'c'][k % 4], [3, 4, 5, 6, 7, 8, 9, 10])
-                         : window.__mkSet(owner, 2 + (k % 12), 5));
-      }
+    [0, 1, 2, 3].forEach(owner => {
+      piles.push(window.__mkRun(owner, 's', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+      piles.push(window.__mkRun(owner, 'h', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+      piles.push(window.__mkSet(owner, 9, 10));
     });
     window.__setState(window.__baseGame({ round: 7, piles }));
     return window.__board();
   });
-  const capExpected = Math.round((tag.includes('390') ? 844 : 640) * 0.48);
-  console.log('  ' + tag + ' huge: board h=' + cap.h.toFixed(0) + ' (cap ' + capExpected + ') boardScroll=' + cap.boardScroll + '/' + cap.boardClient +
+  console.log('  ' + tag + ' worst: board h=' + cap.h.toFixed(0) + ' (owner bound 174) boardScroll=' + cap.boardScroll + '/' + cap.boardClient +
     ' handBottom=' + cap.handBottom.toFixed(0) + ' screenScroll=' + cap.screenScroll);
-  check(tag + ': huge board stops at the 48% cap', Math.abs(cap.h - capExpected) <= 2, 'h=' + cap.h.toFixed(0));
-  check(tag + ': beyond the cap the board scrolls internally', cap.boardScroll > cap.boardClient + 4,
+  check(tag + ': worst-case board stops at the owner-count bound (4 owners -> 174)', Math.abs(cap.h - 174) <= 1, 'h=' + cap.h.toFixed(0));
+  check(tag + ': worst-case board has NO internal scroll (content fits its height)', cap.boardScroll <= cap.boardClient + 1,
     cap.boardScroll + ' vs ' + cap.boardClient);
-  check(tag + ': hand fully reachable with a capped board (safety-valve screen scroll)',
+  check(tag + ': hand fully reachable with a worst-case board (safety-valve screen scroll)',
     cap.handBottom <= cap.screenScroll - padBottom + 1, 'hand bottom=' + cap.handBottom.toFixed(0) + ' content bottom=' + (cap.screenScroll - padBottom));
   return { grownH, capH: cap.h };
 }
@@ -225,8 +224,8 @@ async function boardSuite(page, tag, padBottom) {
     await page2.waitForTimeout(500);
     await page2.evaluate(FIXTURE.replace('window.__setState', 'window.__mkSet = set; window.__mkRun = run; window.__mkSeat = seat; window.__baseGame = baseGame; window.__setState'));
     const r360 = await boardSuite(page2, '360x640', 10);
-    console.log('  SUMMARY 390x844: grown board=' + r390.grownH.toFixed(0) + 'px, capped board=' + r390.capH.toFixed(0) + 'px');
-    console.log('  SUMMARY 360x640: grown board=' + r360.grownH.toFixed(0) + 'px, capped board=' + r360.capH.toFixed(0) + 'px');
+    console.log('  SUMMARY 390x844: grown board=' + r390.grownH.toFixed(0) + 'px, worst-case board=' + r390.capH.toFixed(0) + 'px');
+    console.log('  SUMMARY 360x640: grown board=' + r360.grownH.toFixed(0) + 'px, worst-case board=' + r360.capH.toFixed(0) + 'px');
     await page2.close();
   } finally {
     await browser.close();

@@ -124,8 +124,8 @@ check('renderActions no longer drives a selection-count row', !html.includes('se
 check('the per-card selection visuals stay: cyan outline + ✓ badge classes intact',
   html.includes('.card.sel{') && html.includes('.selbadge{'));
 check('old uninformative discard alert is gone', !html.includes('Select exactly one card to discard.'));
-check('client marker bumped', html.includes('bertha-client: select-laydown-v25-jokerpick'));
-check('service-worker cache bumped to bertha-shell-v26', sw.includes("const CACHE = 'bertha-shell-v26';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v26-fans'));
+check('service-worker cache bumped to bertha-shell-v27', sw.includes("const CACHE = 'bertha-shell-v27';"));
 
 /* ---- self-heal + gesture hardening (source assertions) ---- */
 const pruneCount = html.split('selected.forEach(id => { if (!ids.has(id)) selected.delete(id); });').length - 1;
@@ -238,13 +238,13 @@ check("sortHand uses bbSuitOrderFor for Sort: Suit", shRegion.includes("by === '
 check("sortHand keys Aces HIGH for Sort: Rank (fixed-table suit tiebreak kept)", shRegion.includes("if (by === 'rank') return bbSortRankKey(a) - bbSortRankKey(b) || suitOrder[a.suit] - suitOrder[b.suit];"));
 check("sortHand keys Aces HIGH within suits for Sort: Suit", shRegion.includes("return altSuitOrder[a.suit] - altSuitOrder[b.suit] || bbSortRankKey(a) - bbSortRankKey(b);"));
 
-/* ---- compact board (source assertions; geometry is verified live) ---- */
+/* ---- fan board (source assertions; geometry is verified live) ---- */
 check('board cards are compact (40x56 vs 54x76 hand cards)',
   html.includes('#boardwrap .card{width:40px; height:56px;'));
-check('board lays owner groups out in two columns',
-  html.includes('#board{display:grid; grid-template-columns:1fr 1fr;'));
-check('board piles are vertical columns (28px pitch, -(56-28) margin; sets stack identically)',
-  html.includes('#boardwrap .pile .card{margin-top:-28px;}') && !html.includes('.pile.set .card{'));
+check('board lays owner groups out as full-width stacked rows (the 2-column grid is gone)',
+  html.includes('#board{display:block;}') && !html.includes('#board{display:grid;'));
+check('board piles are horizontal fans (16px pitch default: -(40-16) margin; sets fan identically)',
+  html.includes('#boardwrap .pile .card{margin-left:-24px;}') && !html.includes('.pile.set .card{'));
 check('renderBoard tags piles with their type',
   html.includes("pile.className = 'pile ' + p.type;"));
 check('hand/deck/discard card sizes untouched',

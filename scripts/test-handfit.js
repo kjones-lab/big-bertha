@@ -29,8 +29,8 @@ function rule(selectorRe) {
 const boardRule = rule(/#boardwrap\{[^}]*\}/);
 check('#boardwrap is flex:none — no longer the flex shock absorber (grow-only board: height set by sizeBoard)',
   boardRule.includes('flex:none') && !boardRule.includes('flex:1') && !boardRule.includes('min-height:0'), boardRule);
-check('#boardwrap keeps internal scrolling (overflow-y:auto) for the beyond-cap state',
-  boardRule.includes('overflow-y:auto'));
+check('#boardwrap does NOT scroll internally (owner-bounded height: overflow hidden, never overflow-y:auto)',
+  boardRule.includes('overflow:hidden') && !boardRule.includes('overflow-y:auto'));
 check('#boardwrap no longer has the 170px floor', !boardRule.includes('min-height:170px'));
 
 const fixedRule = rule(/#topbar,#contractLabel,#seats,#coach,#windowbar,#midrow,#actions,#handwrap,#boardwrap\{[^}]*\}/);
@@ -85,8 +85,8 @@ check('big deck/discard cards are NOT shrunk',
     (html.match(/deadcard/g) || []).length === 2, 'occurrences=' + (html.match(/deadcard/g) || []).length);
 }
 
-check('client marker bumped', html.includes('bertha-client: select-laydown-v25-jokerpick'));
-check('service-worker cache bumped to bertha-shell-v26', sw.includes("const CACHE = 'bertha-shell-v26';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v26-fans'));
+check('service-worker cache bumped to bertha-shell-v27', sw.includes("const CACHE = 'bertha-shell-v27';"));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL CHECKS PASSED');
 process.exit(failures ? 1 : 0);

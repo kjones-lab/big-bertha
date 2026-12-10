@@ -9,10 +9,10 @@
    - source assertions: the buttons and their labels are gone, the tap
      handlers send the exact acts the buttons sent, the glow is wired
      from the same gate, the rulebook describes the tap.
-   (The wide-fan units that used to live here were retired when the
-   board piles became vertical columns — the fan machinery is gone
-   from the client; the column model is asserted below and
-   geometrically in scripts/geometry-columns.js.)
+   - bbFanRowPitch / bbFanPitch units, extracted from the real client:
+     the board fan pitch is budgeted per owner row (target 16px on the
+     board, 24px in the viewer, floored at 9px whenever that fits, with
+     a fitting escape below the floor so a pile can never wrap).
    Run: node scripts/test-drawtap.js  (exit 1 on any failure) */
 'use strict';
 const fs = require('fs');
@@ -72,18 +72,46 @@ function extract(begin, end) {
     src.includes('g.discardTop && g.discardLive && !g.mustDeck'));
 }
 
-/* ============ board columns replaced the fan (source assertions) ============ */
-check('the fan machinery is GONE (bbFanPitch / bbFanRowPitch / fanRow / fanBoardIn)',
-  !html.includes('function bbFanPitch') && !html.includes('function bbFanRowPitch') &&
-  !html.includes('function fanRow') && !html.includes('fanBoardIn('));
-check('board piles are columns: 28px pitch via margin-top -(56-28)',
-  html.includes('#boardwrap .pile .card{margin-top:-28px;}') &&
-  html.includes('#boardwrap .pile .card:first-child{margin-top:0;}'));
-check('viewer piles are columns: 33px pitch via margin-top -(76-33)',
-  html.includes('#boardBigBody .pile .card{margin-top:-43px;}') &&
-  html.includes('#boardBigBody .pile .card:first-child{margin-top:0;}'));
-check('no negative-margin horizontal fan remains on board piles',
-  !html.includes('.pile .card{margin-left:'));
+/* ============ fan pitch units (restored with the fan board) ============ */
+{
+  const src = extract('/* FANPITCH-BEGIN', '/* FANPITCH-END */');
+  const { bbFanRowPitch, bbFanPitch } = new Function(src + '\nreturn { bbFanRowPitch, bbFanPitch };')();
+  const near = (a, b) => Math.abs(a - b) < 0.01;
+  check('fan: a lone short pile gets the full 16px target pitch',
+    bbFanPitch(4, 40, 352, 16) === 16 && bbFanPitch(7, 40, 352, 16) === 16);
+  check('fan: three 6-card piles share the row at the target (raw 17.1 caps to 16)',
+    bbFanRowPitch([6, 6, 6], 28, 352, 16, 6) === 16);
+  check('fan: three 10-card piles at 28px card width hold the 9px floor (raw 9.48)',
+    near(bbFanRowPitch([10, 10, 10], 28, 352, 16, 6), 256 / 27) && bbFanRowPitch([10, 10, 10], 28, 352, 16, 6) >= 9,
+    String(bbFanRowPitch([10, 10, 10], 28, 352, 16, 6)));
+  check('fan: a row that cannot fit at 9px dips below the floor — fitting wins, never a wrap',
+    near(bbFanRowPitch([10, 10, 10], 28, 300, 16, 6), 204 / 27) && bbFanRowPitch([10, 10, 10], 28, 300, 16, 6) < 9,
+    String(bbFanRowPitch([10, 10, 10], 28, 300, 16, 6)));
+  check('fan: the hard floor (5px) bounds even absurd densities',
+    bbFanRowPitch([40, 40, 40], 40, 352, 16, 6) === 5);
+  check('fan: viewer pitch targets 24px (54px cards, one pile per row)',
+    bbFanPitch(6, 54, 310, 24) === 24 && bbFanPitch(10, 54, 310, 24) === 24);
+  check('fan: degenerate inputs fall back to the target (no piles, one card, no width)',
+    bbFanRowPitch([], 40, 352, 16, 6) === 16 && bbFanPitch(1, 40, 352, 16) === 16 && bbFanPitch(6, 40, 0, 16) === 16);
+  check('fan: a locked joker\'s full-width restart step is budgeted into the row pitch',
+    near(bbFanRowPitch([10, 10, 10], 28, 300, 16, 6, [1, 0, 0]), 176 / 26) &&
+    bbFanRowPitch([5], 40, 352, 16, 0, [1]) === 16,
+    String(bbFanRowPitch([10, 10, 10], 28, 300, 16, 6, [1, 0, 0])));
+  check('fan: fanRow gives the card after a locked joker a full-width step (marginLeft 0)',
+    html.includes("kids[i - 1].classList.contains('lockedj') ? 0 : pitch - cardW"));
+  check('fan: renderGame fans the board and staggers adjacent-joker badges',
+    html.includes('fanBoardIn(board);') && html.includes("board.querySelectorAll('.pile').forEach(pileEl => bbStaggerTags(pileEl, 2, 14));"));
+  check('fan: the viewer fans per pile row and staggers its badges too',
+    html.includes('fanBoardIn(body);') && html.includes("body.querySelectorAll('.pile').forEach(pileEl => bbStaggerTags(pileEl, 3, 16));"));
+  check('fan: board piles are horizontal fans — 16px default pitch at 40px card width (-(40-16) margin)',
+    html.includes('#boardwrap .pile .card{margin-left:-24px;}') &&
+    html.includes('#boardwrap .pile .card:first-child{margin-left:0;}'));
+  check('fan: viewer piles fan at the 24px default (-(54-24) margin)',
+    html.includes('#boardBigBody .pile .card{margin-left:-30px;}') &&
+    html.includes('#boardBigBody .pile .card:first-child{margin-left:0;}'));
+  check('fan: no vertical column margins remain on board piles',
+    !html.includes('.pile .card{margin-top:'));
+}
 
 /* ============ source assertions ============ */
 check('the Draw from deck button is GONE', !html.includes('Draw from deck'));
@@ -102,13 +130,13 @@ check('glow CSS exists in the knock/selection glow family (gold ring + pulse)',
 check('renderGame glows the deck from the gate', html.includes("$('deckcol').classList.toggle('drawtap', !!dtap)"));
 check('renderGame glows the discard only when its tap would take',
   html.includes("$('discardcol').classList.toggle('drawtap', !!(dtap && dtap.pile))"));
-check('pile-picker fan (.playfan) is untouched by the column redesign',
+check('pile-picker fan (.playfan) is untouched by the fan restoration',
   html.includes('.playfan .card{margin-left:-21px;}'));
 check('rulebook describes the tap (shared with the tutorial RULE BOOK)',
   html.includes("tap the deck, or tap the live discard to take it when it's offered") &&
   html.includes('may tap the flip card to take it, or tap the deck to draw instead'));
-check('client marker bumped', html.includes('bertha-client: select-laydown-v25-jokerpick'));
-check('service-worker cache bumped to bertha-shell-v26', sw.includes("const CACHE = 'bertha-shell-v26';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v26-fans'));
+check('service-worker cache bumped to bertha-shell-v27', sw.includes("const CACHE = 'bertha-shell-v27';"));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL CHECKS PASSED');
 process.exit(failures ? 1 : 0);

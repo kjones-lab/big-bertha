@@ -7,17 +7,16 @@
      A) the user's exact shape — Round 1, three pile groups on the board
         (one set grown to 4), current player DOWN with a 2-card hand,
         stage 'act', playsLeft 3, 1 card selected: the hand and the
-        selected card's checkmark badge must be FULLY REACHABLE inside
-        the scrollable screen — never clipped. (Under the fan layout
-        this state also fit the viewport outright; board piles are
-        vertical columns now, the board in this state is ~168px
-        taller, and the screen's safety-valve scroll is the designed
-        mechanism that keeps the hand reachable.)
+        selected card's checkmark badge must be FULLY VISIBLE inside
+        the 844px viewport — the fan board is owner-bounded (3 owners
+        -> the snug density, 182px), so the whole screen fits with no
+        scroll at all.
      B) mid-game regression — 4 owners down, 2 piles each (set of 4 +
-        run of 6), 11-card hand: the column board reaches the 48% cap
-        and scrolls internally (the designed absorption), and the hand
-        stays fully reachable via the screen scroll.
-     C) two-row hand regression — 15 cards: both rows fully on screen.
+        run of 6), 11-card hand: the board sits at its four-owner
+        bound (174, compact density) with NO internal scroll, and the
+        hand is fully visible in the viewport.
+     C) two-row hand regression — 15 cards: both rows fully reachable
+        (the screen's safety-valve scroll covers the two-row hand).
    Run: node scripts/geometry-handfit.js  (exit 1 on any failure) */
 'use strict';
 const fs = require('fs');
@@ -129,21 +128,19 @@ const FIXTURE = `
     ', actions="' + m.actionsText.replace(/\s+/g, ' ').trim() + '", selcount exists=' + m.selcountExists);
   check('A: DOWN-player controls all rendered (PLAY ON A PILE + DISCARD in #actions, Sorts in #sortbar) and NO selection-count row',
     m.actionsText.includes('PLAY ON A PILE') && m.actionsText.includes('DISCARD') && m.actionsText.includes('Sort: Rank') && m.actionsText.includes('Sort: Suit') && !m.selcountExists);
-  // Column board: the board grew to its content (340) and the hand now
-  // sits below the fold — the screen's safety-valve scroll reaches it.
-  // The invariant that matters (the original bug) is that NOTHING is
-  // clipped: the hand and badge sit fully inside the scrollable
-  // content area (bottom = scrollHeight - bottom padding).
-  const contentBottomA = m.screenScroll - 44;
-  check('A: hand element fully reachable inside the scrollable screen', m.hand.bottom <= contentBottomA + 1 && m.hand.top >= 0,
-    'bottom=' + m.hand.bottom.toFixed(1) + ' content bottom=' + contentBottomA);
-  check('A: both hand cards fully reachable (no clipping)', m.cards.length === 2 && m.cards.every(c => c.bottom <= contentBottomA + 1 && c.top >= 0),
+  // Fan board (restored): the board is owner-bounded, so this state
+  // fits the viewport OUTRIGHT — hand, cards and badge fully visible
+  // with zero scrolling. The pre-columns invariant, restored verbatim.
+  check('A: hand element fully visible inside the viewport (no scrolling needed)', m.hand.bottom <= 844 && m.hand.top >= 0,
+    'bottom=' + m.hand.bottom.toFixed(1));
+  check('A: both hand cards fully visible inside the viewport', m.cards.length === 2 && m.cards.every(c => c.bottom <= 844 && c.top >= 0),
     m.cards.map(c => c.top.toFixed(0) + '..' + c.bottom.toFixed(0)).join(', '));
-  check('A: selected card checkmark badge fully reachable (no clipping)',
-    !!m.badge && m.badge.top >= 0 && m.badge.bottom <= contentBottomA + 1, m.badge ? 'badge ' + m.badge.top.toFixed(0) + '..' + m.badge.bottom.toFixed(0) : 'no badge');
-  check('A: the overflow is exactly the safety-valve screen scroll (content taller than the screen, hand inside it)',
-    contentBottomA > 844 && m.hand.bottom <= contentBottomA + 1,
-    'scrollHeight=' + m.screenScroll + ' hand bottom=' + m.hand.bottom.toFixed(1));
+  check('A: selected card checkmark badge fully visible (no clipping)',
+    !!m.badge && m.badge.top >= 0 && m.badge.bottom <= 844, m.badge ? 'badge ' + m.badge.top.toFixed(0) + '..' + m.badge.bottom.toFixed(0) : 'no badge');
+  check('A: no real overflow — the scrollable area extends at most a home-indicator strip past the screen',
+    m.screenScroll - 44 <= 844 + 42 + 1, 'scrollHeight=' + m.screenScroll);
+  check('A: board fits its owner-bounded height with NO internal scrolling',
+    m.boardScroll <= m.boardClient + 1, 'scroll=' + m.boardScroll + ' client=' + m.boardClient);
 
   /* ---------- B) mid-game compact-board regression ---------- */
   await page.evaluate(() => {
@@ -167,14 +164,14 @@ const FIXTURE = `
   });
   m = await page.evaluate(() => window.__measure());
   console.log('  B) board client/scroll=' + m.boardClient + '/' + m.boardScroll + ', board h=' + m.boardH + ', hand bottom=' + m.hand.bottom.toFixed(1) + ', screen scrollHeight=' + m.screenScroll);
-  // Column board: four owners' columns outgrow the 48% cap (405), so
-  // the board stops at the cap and scrolls internally — the designed
-  // absorption — and the hand stays reachable via the screen scroll.
-  check('B: mid-game column board stops at the 48% cap and scrolls internally',
-    Math.abs(m.boardH - Math.round(844 * 0.48)) <= 2 && m.boardScroll > m.boardClient + 4,
+  // Fan board: four owners -> the compact density bound (174), the
+  // content fits it exactly (no internal scroll), and the 11-card
+  // hand is fully visible in the viewport.
+  check('B: mid-game board sits at the four-owner bound (174) with NO internal scrolling',
+    Math.abs(m.boardH - 174) <= 1 && m.boardScroll <= m.boardClient + 1,
     'boardH=' + m.boardH + ' scroll=' + m.boardScroll + ' client=' + m.boardClient);
-  check('B: hand fully reachable inside the scrollable screen', m.hand.bottom <= m.screenScroll - 44 + 1,
-    'bottom=' + m.hand.bottom.toFixed(1) + ' content bottom=' + (m.screenScroll - 44));
+  check('B: hand fully visible inside the viewport', m.hand.bottom <= 844,
+    'bottom=' + m.hand.bottom.toFixed(1));
 
   /* ---------- C) two-row hand regression ---------- */
   await page.evaluate(() => {
@@ -197,14 +194,12 @@ const FIXTURE = `
   console.log('  C) two-row=' + m.handTwoRow + ', hand bottom=' + m.hand.bottom.toFixed(1) + ', cards=' + m.cards.length +
     ', board client/scroll=' + m.boardClient + '/' + m.boardScroll + ', board h=' + m.boardH + ', screen scrollHeight=' + m.screenScroll);
   check('C: hand is in two-row mode at 15 cards', m.handTwoRow && m.cards.length === 15);
-  // Grow-only board (amended Item 2): the board does NOT yield for the
-  // two-row hand — it grows to fit its content and the game screen's
-  // own scroll is the safety valve. The hand must stay fully
+  // The board does NOT yield for the two-row hand — its height is the
+  // owner-count function (one owner -> the 140 base) and the game
+  // screen's own scroll is the safety valve. The hand must stay fully
   // REACHABLE: every card above the bottom of the scrollable content
-  // area. (The one staged pile is a 3-card SET: as a fan it left the
-  // board at its 140 base; as a column — 56 + 2x28 — the board grows
-  // to 150 to fit it. It still never shrinks for the hand.)
-  check('C: board grew to fit its one column group (150) — it never shrinks for the hand', Math.abs(m.boardH - 150) <= 1, 'boardH=' + m.boardH);
+  // area.
+  check('C: board holds its base height for one owner (140) — it never shrinks for the hand', Math.abs(m.boardH - 140) <= 1, 'boardH=' + m.boardH);
   check('C: both hand rows fully reachable inside the scrollable screen',
     m.cards.every(c => c.bottom <= m.screenScroll - 44 + 1 && c.top >= 0),
     'hand bottom=' + m.hand.bottom.toFixed(1) + ' content bottom=' + (m.screenScroll - 44));

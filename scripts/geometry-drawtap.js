@@ -13,8 +13,7 @@
      draw and on the discard only when its tap would take;
    - the hand does not move between the draw stage and the act stage
      (the actions row keeps its fixed 66px).
-   (The wide-fan geometry that used to live here was retired when the
-   board piles became vertical columns — see geometry-columns.js.)
+   (Fan geometry lives in geometry-fans.js.)
    Run: node scripts/geometry-drawtap.js  (exit 1 on any failure) */
 'use strict';
 const fs = require('fs');

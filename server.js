@@ -2013,13 +2013,14 @@ const server = http.createServer((req, res) => {
   let p = decodeURIComponent(url.pathname);
   if (p === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ok'); return; }
   if (p === '/') p = '/index.html';
+  if (p === '/privacy') p = '/privacy.html';
   const file = path.join(PUBLIC, p);
   if (!file.startsWith(PUBLIC)) { res.writeHead(403); res.end(); return; }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('not found'); return; }
     const ext = path.extname(file);
     const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
-    if (p === '/sw.js' || p === '/index.html' || ext === '.webmanifest') headers['Cache-Control'] = 'no-cache';
+    if (p === '/sw.js' || p === '/index.html' || p === '/privacy.html' || ext === '.webmanifest') headers['Cache-Control'] = 'no-cache';
     else headers['Cache-Control'] = 'public, max-age=86400';
     res.writeHead(200, headers);
     res.end(data);

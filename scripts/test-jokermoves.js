@@ -52,8 +52,8 @@ check('locked badge keeps the v20 placement (overhang at the card top-right); th
   !html.includes('.card.lockedj .lockbadge'));
 check('the view payload already carried moves (no server change needed)',
   serverSrc.includes('moves: e.moves, locked: e.moves >= 3'));
-check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v29-leaderboard'));
-check('service-worker cache bumped to bertha-shell-v30', sw.includes("const CACHE = 'bertha-shell-v30';"));
+check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v30-privacy'));
+check('service-worker cache bumped to bertha-shell-v31', sw.includes("const CACHE = 'bertha-shell-v31';"));
 
 /* ---------- DOM / geometry ---------- */
 const PUB = path.join(ROOT, 'public');

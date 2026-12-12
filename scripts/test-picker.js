@@ -184,8 +184,8 @@ check('no-play presentation (single): user message is the title, old sentence go
 check('batch chosen-row state is the .sel row class (not a gold button)',
   fnBody(html, 'function renderBatchPlays', 'renderBatchPlays').includes("row.classList.add('sel')") &&
   /\.playrow\.sel\{[^}]*outline:3px solid var\(--gold\)/.test(html));
-check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v29-leaderboard'));
-check('service-worker cache bumped to bertha-shell-v30', sw.includes("const CACHE = 'bertha-shell-v30';"));
+check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v30-privacy'));
+check('service-worker cache bumped to bertha-shell-v31', sw.includes("const CACHE = 'bertha-shell-v31';"));
 
 /* ================= Part 2: Chromium DOM + geometry ================= */
 const PUB = path.join(root, 'public');

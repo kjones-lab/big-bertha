@@ -135,8 +135,8 @@ check('pile-picker fan (.playfan) is untouched by the fan restoration',
 check('rulebook describes the tap (shared with the tutorial RULE BOOK)',
   html.includes("tap the deck, or tap the live discard to take it when it's offered") &&
   html.includes('may tap the flip card to take it, or tap the deck to draw instead'));
-check('client marker bumped', html.includes('bertha-client: select-laydown-v29-leaderboard'));
-check('service-worker cache bumped to bertha-shell-v30', sw.includes("const CACHE = 'bertha-shell-v30';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v30-privacy'));
+check('service-worker cache bumped to bertha-shell-v31', sw.includes("const CACHE = 'bertha-shell-v31';"));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL CHECKS PASSED');
 process.exit(failures ? 1 : 0);

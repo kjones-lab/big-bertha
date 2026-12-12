@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v28-noplays -->
+<!-- bertha-client: select-laydown-v29-leaderboard -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -416,8 +416,10 @@ a{color:var(--gold);}
     </div>
     <button class="btn big" id="btnTutorial">🎓 TUTORIAL</button>
     <button class="btn big" id="btnRecords">📊 RECORDS</button>
+    <button class="btn big" id="btnLeaderboard">🏆 LEADERBOARD</button>
     <button class="btn big" id="btnRulesMenu">📖 RULES</button>
     <button class="btn big" id="btnAdminUsers" style="display:none;">👥 ACTIVE USERS</button>
+    <button class="btn big" id="btnAdminLeaderboard" style="display:none;">🏆 ADMIN LEADERBOARD</button>
     <div id="installhint"></div>
     <div class="muted" style="text-align:center; margin-top:10px;">Your player ID lives on the Records page. It keeps your records &amp; rank.</div>
   </div>
@@ -587,6 +589,12 @@ a{color:var(--gold);}
 <div class="overlay" id="ovlAdmin">
   <div class="modal"><h2>👥 Active Users</h2><div id="adminBody"></div><button class="btn gold big" id="btnCloseAdmin">CLOSE</button></div>
 </div>
+<div class="overlay" id="ovlLeaderboard">
+  <div class="modal"><h2>🏆 Leaderboard</h2><div id="leaderboardBody"></div><button class="btn gold big" id="btnCloseLeaderboard">CLOSE</button></div>
+</div>
+<div class="overlay" id="ovlAdminLeaderboard">
+  <div class="modal"><h2>🏆 Admin Leaderboard</h2><div id="adminLbBody"></div><button class="btn gold big" id="btnCloseAdminLb">CLOSE</button></div>
+</div>
 <div class="overlay" id="ovlArrange">
   <div class="modal"><h2 id="arrangeTitle">Lay down</h2><div id="arrangeBody"></div>
     <button class="btn big" id="btnCloseArrange">Close</button>
@@ -750,6 +758,8 @@ function handle(m) {
   if (m.t === 'error') { bbRouteError(m.msg, $('scr-game').classList.contains('on')); }
   if (m.t === 'records') { acct = m.acct; refreshAdminBtn(); renderRecords(); }
   if (m.t === 'adminUsers') { renderAdminUsers(m); }
+  if (m.t === 'leaderboard') { renderLeaderboard(m); }
+  if (m.t === 'adminLeaderboard') { renderAdminLeaderboard(m); }
   if (m.t === 'transferCode') { $('transferOut').textContent = m.code; }
   if (m.t === 'leftRoom') { view = null; bbPrevSnap = null; $('connbanner').classList.remove('on'); $('ovlPause').classList.remove('on'); if (typeof bbSetBoard === 'function') bbSetBoard(false); show('scr-menu'); }
   if (m.t === 'booted') { view = null; bbPrevSnap = null; $('connbanner').classList.remove('on'); $('ovlPause').classList.remove('on'); if (typeof bbSetBoard === 'function') bbSetBoard(false); show('scr-menu'); alert(m.msg); }
@@ -798,8 +808,46 @@ $('btnAbandonStay').onclick = () => $('ovlAbandon').classList.remove('on');
 $('btnAbandonGo').onclick = () => { $('ovlAbandon').classList.remove('on'); send({ t: 'abandonSaved' }); };
 $('btnRulesMenu').onclick = () => openRules();
 $('btnRecords').onclick = () => { send({ t: 'records' }); show('scr-records'); };
+/* ---------------- leaderboard (public; fresh fetch on every open) ---------------- */
+$('btnLeaderboard').onclick = () => send({ t: 'leaderboard' });
+$('btnCloseLeaderboard').onclick = () => $('ovlLeaderboard').classList.remove('on');
+function renderLeaderboard(m) {
+  const rows = m.rows || [];
+  let html;
+  if (!rows.length) {
+    html = '<p>No games recorded yet.</p>';
+  } else {
+    const medal = p => ['🥇', '🥈', '🥉'][p - 1] || String(p);
+    html = '<table class="scores"><tr><th class="n">#</th><th>Screen name</th><th>Username</th><th class="n">Rank</th></tr>' +
+      rows.map(r => '<tr><td class="n">' + medal(r.pos) + '</td><td>' + esc(r.screenName) + '</td><td>' + esc(r.username) + '</td><td class="n">' + r.rank + '</td></tr>').join('') + '</table>';
+  }
+  $('leaderboardBody').innerHTML = html;
+  $('ovlLeaderboard').classList.add('on');
+}
+/* ---------------- admin leaderboard (admin-only; full uncapped list
+   with the tie-break inputs shown for auditing the order) ---------------- */
+$('btnAdminLeaderboard').onclick = () => send({ t: 'adminLeaderboard' });
+$('btnCloseAdminLb').onclick = () => $('ovlAdminLeaderboard').classList.remove('on');
+function renderAdminLeaderboard(m) {
+  const rows = m.rows || [];
+  let html;
+  if (!rows.length) {
+    html = '<p>No games recorded yet.</p>';
+  } else {
+    const medal = p => ['🥇', '🥈', '🥉'][p - 1] || String(p);
+    html = '<p><b>' + rows.length + '</b> ranked player' + (rows.length === 1 ? '' : 's') + ' (everyone with a recorded game).</p>' +
+      '<table class="scores"><tr><th class="n">#</th><th>Screen name</th><th>Username</th><th class="n">Rank</th><th class="n">1st</th><th class="n">2nd</th><th class="n">Points</th><th class="n">Games</th></tr>' +
+      rows.map(r => '<tr><td class="n">' + medal(r.pos) + '</td><td>' + esc(r.screenName) + '</td><td>' + esc(r.username) + '</td><td class="n">' + r.rank + '</td><td class="n">' + r.first + '</td><td class="n">' + r.second + '</td><td class="n">' + r.points + '</td><td class="n">' + r.games + '</td></tr>').join('') + '</table>';
+  }
+  $('adminLbBody').innerHTML = html;
+  $('ovlAdminLeaderboard').classList.add('on');
+}
 /* ---------------- admin (server-gated; button is only a shortcut) ---------------- */
-function refreshAdminBtn() { $('btnAdminUsers').style.display = acct && acct.isAdmin ? 'block' : 'none'; }
+function refreshAdminBtn() {
+  const adm = acct && acct.isAdmin ? 'block' : 'none';
+  $('btnAdminUsers').style.display = adm;
+  $('btnAdminLeaderboard').style.display = adm;
+}
 $('btnAdminUsers').onclick = () => send({ t: 'adminUsers' });
 $('btnCloseAdmin').onclick = () => $('ovlAdmin').classList.remove('on');
 function renderAdminUsers(m) {

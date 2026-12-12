@@ -60,6 +60,38 @@ function publicStats(acct) { return { username: acct.username, screenName: acct.
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || '';
 function isAdmin(acct) { return !!ADMIN_USERNAME && !!acct && acct.username === ADMIN_USERNAME; }
 
+/* Leaderboard: the top 10 accounts that have at least one recorded
+   (completed 7-round) game, combined across the single + multiplayer
+   records — the same combined basis as the rank score itself. Ordering
+   is the user's chain: rank desc, then most 1st-place finishes, then
+   most 2nd-place finishes, then LEAST lifetime points (points are
+   bad), then most games played, then earliest registration — so the
+   order is always stable and reproducible. Only the four display
+   fields ever leave the server. */
+function leaderboardSorted() {
+  const sum = (a, k) => ((a.stats && a.stats.single && a.stats.single[k]) || 0) + ((a.stats && a.stats.multi && a.stats.multi[k]) || 0);
+  return Object.values(store.accounts)
+    .map(a => ({
+      username: a.username, screenName: a.screenName, rank: a.rank, createdAt: a.createdAt || 0,
+      games: sum(a, 'games'), first: sum(a, 'first'), second: sum(a, 'second'), points: sum(a, 'lifetimePoints'),
+    }))
+    .filter(r => r.games > 0)
+    .sort((x, y) => (y.rank - x.rank) || (y.first - x.first) || (y.second - x.second) ||
+      (x.points - y.points) || (y.games - x.games) || (x.createdAt - y.createdAt));
+}
+function leaderboardRows() {
+  return leaderboardSorted().slice(0, 10)
+    .map((r, i) => ({ pos: i + 1, screenName: r.screenName, username: r.username, rank: r.rank }));
+}
+/* Admin leaderboard: the SAME ordering with no top-10 cap, plus the
+   tie-break inputs (1sts, 2nds, lifetime points, games) so the admin
+   can audit why the board is ordered the way it is. Admin-only — the
+   request is gated exactly like the ACTIVE USERS list. */
+function adminLeaderboardRows() {
+  return leaderboardSorted()
+    .map((r, i) => ({ pos: i + 1, screenName: r.screenName, username: r.username, rank: r.rank, first: r.first, second: r.second, points: r.points, games: r.games }));
+}
+
 /* ---------------- Cards & rules engine ---------------- */
 const SUITS = ['s', 'h', 'd', 'c']; // spades hearts diamonds clubs
 let cardSeq = 1;
@@ -2067,6 +2099,7 @@ function handleMsg(conn, m) {
     return;
   }
   if (m.t === 'records') { send(ws, { t: 'records', acct: publicStats(acct) }); return; }
+  if (m.t === 'leaderboard') { send(ws, { t: 'leaderboard', rows: leaderboardRows() }); return; }
   if (m.t === 'resumeSaved') {
     const save = store.saves && store.saves[acct.username];
     if (!save) { send(ws, { t: 'error', msg: 'No saved game to resume.' }); return; }
@@ -2106,6 +2139,13 @@ function handleMsg(conn, m) {
       .map(a => ({ username: a.username, screenName: a.screenName, rank: a.rank, inGame: accountInGame(a.username) }))
       .sort((a, b) => a.screenName.localeCompare(b.screenName));
     send(ws, { t: 'adminUsers', total: users.length, users });
+    return;
+  }
+  if (m.t === 'adminLeaderboard') {
+    // server-enforced admin gate, same as the users list: non-admin
+    // accounts are refused here, not just in the UI.
+    if (!isAdmin(acct)) { send(ws, { t: 'error', msg: 'Admin only.' }); return; }
+    send(ws, { t: 'adminLeaderboard', rows: adminLeaderboardRows() });
     return;
   }
   if (m.t === 'adminSetRank') {

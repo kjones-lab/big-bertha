@@ -18,14 +18,41 @@ let store = { accounts: {}, tokens: {}, transferCodes: {} };
 try {
   const raw = fs.readFileSync(STORE_FILE, 'utf8');
   const parsed = JSON.parse(raw);
-  if (parsed && parsed.accounts) store = parsed;
-} catch (e) { /* fresh store */ }
+  if (!parsed || typeof parsed !== 'object' || !parsed.accounts || typeof parsed.accounts !== 'object') {
+    throw new Error('store.json does not have the expected shape');
+  }
+  store = parsed;
+} catch (e) {
+  if (e.code !== 'ENOENT') {
+    // B3: a store that exists but cannot be loaded is NEVER silently
+    // discarded. Quarantine it under a timestamped name (the original
+    // bytes stay recoverable on disk), shout about it in the log, and
+    // only then start fresh.
+    const quarantine = STORE_FILE + '.corrupt-' + new Date().toISOString().replace(/[:.]/g, '-');
+    let quarantined = false;
+    try { fs.renameSync(STORE_FILE, quarantine); quarantined = true; } catch (e2) { console.error('store quarantine failed', e2.message); }
+    console.error('*** CORRUPT STORE: ' + STORE_FILE + ' could not be loaded (' + e.message + '). ' +
+      (quarantined ? 'The unreadable file was quarantined to ' + quarantine + ' and is preserved on disk for recovery. ' : 'The unreadable file could NOT be moved aside; it will be overwritten by the next save. ') +
+      'Starting from a FRESH store — all previously stored accounts/records/saves are NOT loaded. ***');
+  }
+  /* ENOENT: first boot, a fresh store is normal */
+}
 if (!store.saves) store.saves = {}; // username -> serialized single-player game (SAVE & LEAVE)
 let saveTimer = null;
 function saveStore() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    try { fs.writeFileSync(STORE_FILE, JSON.stringify(store)); } catch (e) { console.error('store save failed', e.message); }
+    try {
+      // B3: atomic write — serialize to a temp file in the SAME
+      // directory, fsync it, then rename over store.json. A crash at
+      // any point leaves either the old store or the new one intact,
+      // never a half-written file.
+      const tmp = STORE_FILE + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(store));
+      const fd = fs.openSync(tmp, 'r');
+      try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+      fs.renameSync(tmp, STORE_FILE);
+    } catch (e) { console.error('store save failed', e.message); }
   }, 250);
 }
 const USERNAME_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -344,6 +371,28 @@ function genCode() {
   let c;
   do { c = ''; for (let i = 0; i < 4; i++) c += CODE_CHARS[crypto.randomInt(CODE_CHARS.length)]; } while (rooms.has(c));
   return c;
+}
+/* B2: the ONE live connection per account. When an account
+   (re)authenticates on a new socket — a second device signing in, a
+   transfer claim, a reconnect racing a not-yet-dead socket — the new
+   connection claims the account and the previous connection is
+   revoked on the spot: it is detached from its room, flagged
+   superseded (handleMsg refuses everything it sends from then on),
+   and told its session moved. Moving an account to a new device
+   therefore actually cuts the old device off. (Placed after genCode
+   on purpose: several test suites extract pilePlaysFor by scanning
+   to the next top-level function, and this block must not become
+   that boundary.) */
+const acctConn = new Map(); // username -> conn (the live one)
+function claimAccountConn(conn, acct) {
+  const prev = acctConn.get(acct.username);
+  if (prev && prev !== conn) {
+    prev.superseded = true;
+    prev.room = null;
+    send(prev.ws, { t: 'notice', msg: 'Your session moved to another device — this device no longer controls the game.' });
+  }
+  conn.superseded = false;
+  acctConn.set(acct.username, conn);
 }
 function pickBotNames(n, taken) {
   const pool = shuffle(BOT_NAMES.filter(x => !taken.includes(x)));
@@ -836,6 +885,12 @@ function resolveWindow(game) {
   broadcastRoom(game.room);
 }
 function doDiscard(game, seatIdx, cardId) {
+  // B1: a discard is only legal on your own turn in the ACT stage —
+  // the same gate its sibling actions carry (applyDraw requires the
+  // 'draw' stage; applyLaydown/applyPilePlay require 'act'). Without
+  // this, a raw client could discard straight from the draw stage,
+  // shedding a card every turn without ever drawing.
+  if (game.phase !== 'turn' || game.turn !== seatIdx || game.stage !== 'act') return false;
   const s = game.seats[seatIdx];
   const idx = s.hand.findIndex(c => c.id === cardId);
   if (idx < 0) return false;
@@ -1977,7 +2032,7 @@ function cleanName(name) {
   return String(name || '').replace(/[<>&"]/g, '').trim().slice(0, 20) || 'Player';
 }
 wss.on('connection', ws => {
-  const conn = { ws, acct: null, room: null, chatTimes: [] };
+  const conn = { ws, acct: null, room: null, chatTimes: [], superseded: false };
   ws.on('message', raw => {
     let m;
     try { m = JSON.parse(raw.toString()); } catch (e) { return; }
@@ -2060,6 +2115,7 @@ function handleMsg(conn, m) {
   if (m.t === 'createAccount') {
     const acct = createAccount(cleanName(m.name));
     conn.acct = acct;
+    claimAccountConn(conn, acct);
     send(ws, authedMsg(acct));
     return;
   }
@@ -2067,6 +2123,7 @@ function handleMsg(conn, m) {
     const acct = accountByToken(m.token);
     if (!acct) { send(ws, { t: 'error', msg: 'Account not found on this device yet.' }); return; }
     conn.acct = acct;
+    claimAccountConn(conn, acct); // B2: revokes any older live socket for this account
     send(ws, authedMsg(acct));
     // rejoin a room this account is seated in
     const room = acctRoom.get(acct.username);
@@ -2089,6 +2146,14 @@ function handleMsg(conn, m) {
   }
   if (!conn.acct) { send(ws, { t: 'error', msg: 'Not signed in.' }); return; }
   const acct = conn.acct;
+  // B2: a superseded connection (the account signed in elsewhere) is
+  // dead — it controls nothing. A transfer claim is the one message
+  // still allowed through: claiming an account re-claims the account
+  // FOR this connection and revokes the other one instead.
+  if (m.t !== 'transferClaim' && (conn.superseded || acctConn.get(acct.username) !== conn)) {
+    send(ws, { t: 'error', msg: 'This session moved to another device — it no longer controls this account.' });
+    return;
+  }
 
   if (m.t === 'setName') {
     acct.screenName = cleanName(m.name);
@@ -2179,7 +2244,9 @@ function handleMsg(conn, m) {
     if (!target) { send(ws, { t: 'error', msg: 'Account for that code no longer exists.' }); return; }
     delete store.transferCodes[String(m.code).trim().toUpperCase()];
     saveStore();
+    if (conn.acct && conn.acct.username !== target.username && acctConn.get(conn.acct.username) === conn) acctConn.delete(conn.acct.username);
     conn.acct = target;
+    claimAccountConn(conn, target); // B2: the old device's live socket is revoked
     send(ws, authedMsg(target, { claimed: true }));
     return;
   }
@@ -2310,6 +2377,10 @@ function handleMsg(conn, m) {
   }
   if (game.paused) return; // frozen solid until the solo player taps continue
   const seat = room.seats[myIdx];
+  // B2 (defense in depth): only the seat's CURRENT socket may act for
+  // it — a connection that lost the seat to a re-auth elsewhere is
+  // refused here even if it somehow still holds the room.
+  if (seat.ws !== ws) { send(ws, { t: 'error', msg: 'This session moved to another device — it no longer controls this seat.' }); return; }
   if (seatBotControlled(seat) && seat.acct !== acct.username) return;
   if (seat.quit) return;
   if (seat.booted) return; // booted for inactivity: the seat belongs to the bot for the rest of the game

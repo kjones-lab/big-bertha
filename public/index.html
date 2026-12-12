@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v26-fans -->
+<!-- bertha-client: select-laydown-v27-deckout -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1999,8 +1999,10 @@ function renderScoresTable() {
   $('scoresBody').innerHTML = '<table class="scores"><tr><th>Player</th><th class="n">This round</th><th class="n">Total</th></tr>' + scoresRows(g) + '</table><p class="muted" style="color:#555;">Lowest total wins. Points are bad!</p>';
 }
 function renderRoundEnd(g) {
-  $('roundEndTitle').textContent = 'Round ' + g.round + ' over — ' + (g.seats[g.outSeat] ? g.seats[g.outSeat].name : '') + ' went out!';
-  let html = '<table class="scores"><tr><th>Player</th><th class="n">Round</th><th class="n">Total</th></tr>' + scoresRows(g) + '</table>';
+  const deckOut = g.endReason === 'deck';
+  $('roundEndTitle').textContent = 'Round ' + g.round + ' over' + (deckOut ? '' : ' — ' + (g.seats[g.outSeat] ? g.seats[g.outSeat].name : '') + ' went out!');
+  let html = deckOut ? '<p style="margin:0 0 10px; font-size:17px;"><b>Deck ran out — round over.</b></p>' : '';
+  html += '<table class="scores"><tr><th>Player</th><th class="n">Round</th><th class="n">Total</th></tr>' + scoresRows(g) + '</table>';
   html += g.seats.map(s => '<div style="margin-top:8px;"><b>' + esc(s.name) + '</b><div style="display:flex; gap:2px; flex-wrap:wrap; margin-top:3px;">' + (s.hand || []).map(c => { const el = cardEl(c, { mini: true }); return el.outerHTML; }).join('') + '</div></div>').join('');
   $('roundEndBody').innerHTML = html;
 }
@@ -2099,7 +2101,7 @@ function openRules() {
   <p>You may rearrange your hand at any time.</p>
   <p>Lay down your last cards (possible in Rounds 6–7) and you go out instantly.</p>
   <p>A player who hasn't laid down can never hold fewer than 11 cards.</p>
-  <p>If the deck runs out, the discard pile is reshuffled into a new deck.</p>
+  <p>If the deck runs out, there is no reshuffle. Whoever drew the last card finishes their turn, and the round ends the moment they discard. Everybody scores the cards left in their hand, exactly as they stand.</p>
   <h3>6. Knocking</h3>
   <p>When anyone discards, a <b>5-second window</b> opens for the whole table.</p>
   <p>Knocks are public and instant — and a knock is <b>binding</b>. No take-backs.</p>
@@ -2117,6 +2119,7 @@ function openRules() {
   <p>Each joker can move only <b>3 times per round</b>, total, across all players. On the 3rd move it locks forever as that card — shown upside down with a red lock.</p>
   <h3>8. Going Out &amp; Scoring</h3>
   <p>The round ends the moment a player plays or discards their last card. That player scores <b>0</b> for the round.</p>
+  <p>The round also ends when the deck runs out — right after the player who drew the last card finishes their turn and discards. Then nobody scores 0 — every hand counts as it stands.</p>
   <p>Everyone else scores the cards left in their hand:</p>
   <p>Number cards = face value<br>J / Q / K = 10<br>Ace = 20<br>Joker = 50</p>
   <h3>9. Rank &amp; Records</h3>

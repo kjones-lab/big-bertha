@@ -3,11 +3,14 @@
    a card taken through the knock window (MINE! or a knock steal) — or won
    in the flip race — must LEAVE the discard pile exactly once. Before the
    fix, resolveMine/resolveWindow handed w.card to the taker while it stayed
-   on the pile, so the same card id lived in a hand and on the pile, and a
-   later reshuffle could deal it a second time.
+   on the pile, so the same card id lived in a hand and on the pile at once.
    Exercises the REAL server functions (doDiscard, openWindow, registerKnock,
    resolveMine, resolveWindow, flipKnock, takeFromPile) extracted from
    server.js and driven against fixture games.
+   NOTE (deck-out rule, 2026-12-11): a discard that lands with an EMPTY
+   deck now ends the round instead of opening a window, so the window
+   scenarios below stock the deck with filler cards — they are about
+   window takes, not the deck-out ending (covered in test-deckout.js).
    Run: node scripts/test-windowtake.js  (exit 1 on any failure) */
 'use strict';
 const fs = require('fs');
@@ -95,6 +98,7 @@ function discarderHand() { return [QD(), C(501, 4, 'h'), C(502, 6, 's')]; }
 {
   const g = makeGame(discarderHand());
   g.discardPile = [UNDER()];
+  g.deck = [C(530, 2, 'h'), C(531, 4, 'c'), C(532, 8, 'd')]; // stocked deck: this discard opens a window, not the deck-out ending
   check('(a) discard lands and opens the window', doDiscard(g, 0, 500) === true && g.phase === 'window' && g.discardPile.length === 2);
   resolveMine(g, 1); // next seat takes it free with MINE!
   check('(a) pile shrank by 1 after the MINE! take', g.discardPile.length === 1, 'len=' + g.discardPile.length);
@@ -153,6 +157,7 @@ function discarderHand() { return [QD(), C(501, 4, 'h'), C(502, 6, 's')]; }
 {
   const g = makeGame(discarderHand());
   g.discardPile = [UNDER()];
+  g.deck = [C(530, 2, 'h'), C(531, 4, 'c'), C(532, 8, 'd')]; // stocked deck: window opens normally
   doDiscard(g, 0, 500);
   const lenAfterDiscard = g.discardPile.length;
   resolveWindow(g); // nobody knocked

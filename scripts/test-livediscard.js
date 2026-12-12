@@ -59,9 +59,9 @@ const prelude = `
   const CONTRACT_LABEL = ['2 sets of 3', 'a set of 3 + a run of 4', '2 runs of 4', '3 sets of 3', '2 sets of 3 + a run of 4', 'a set of 3 + 2 runs of 4', '3 runs of 4'];
 `;
 const api = new Function('crypto', prelude + mainBlock + viewBlock + snapBlock + `
-  return { doFlip, flipKnock, beginTurn, resolveMine, resolveWindow, registerKnock, doDiscard, applyDraw, checkDeck, viewFor, snapshotGame, restoreSnapshot, __timers };
+  return { doFlip, flipKnock, beginTurn, resolveMine, resolveWindow, registerKnock, doDiscard, applyDraw, viewFor, snapshotGame, restoreSnapshot, __timers };
 `)(require('crypto'));
-const { doFlip, resolveMine, resolveWindow, registerKnock, doDiscard, applyDraw, checkDeck, viewFor, snapshotGame, restoreSnapshot, __timers } = api;
+const { doFlip, resolveMine, resolveWindow, registerKnock, doDiscard, applyDraw, viewFor, snapshotGame, restoreSnapshot, __timers } = api;
 
 /* ============ Fixtures ============ */
 const C = (id, rank, suit, joker = false) => ({ id, rank, suit, joker });
@@ -88,7 +88,10 @@ const topId = g => g.discardPile.length ? g.discardPile[g.discardPile.length - 1
 {
   const A = C(101, 1, 's'), B = C(102, 13, 'c');
   const g = makeGame([[A, C(111, 4, 'h')], [B, C(112, 6, 'd')], [C(113, 9, 'h')], [C(114, 2, 'c')]]);
-  g.deck = [C(120, 5, 'd')];
+  // stocked deck (deck-out rule, 2026-12-11): seat 1's draw must not take
+  // the last card, or seat 1's discard would end the round instead of
+  // opening the MINE! window this section is about
+  g.deck = [C(120, 5, 'd'), C(121, 3, 'h'), C(122, 11, 'c')];
   check('(a) first discard lands and becomes live', doDiscard(g, 0, 101) === true && g.liveDiscardId === 101 && topId(g) === 101);
   resolveWindow(g); // nobody takes it: window expires, seat 1 to draw
   check('(a) untaken discard stays live for the next player', g.liveDiscardId === 101 && view(g).discardLive === true);
@@ -117,11 +120,11 @@ const topId = g => g.discardPile.length ? g.discardPile[g.discardPile.length - 1
   check('(b) flip card is the live pile card', g.flipCard && g.flipCard.id === 201 && g.liveDiscardId === 201 && g.lastDiscardKind === 'flip');
   __timers[t0](); // the no-knock timeout: flip seeds the pile, first seat (left of dealer 3) is up with the flip on offer
   check('(b) flip seeds the pile and stays live', topId(g) === 201 && g.liveDiscardId === 201 && g.turn === 0 && g.stage === 'draw');
-  g.deck = [C(220, 7, 'c')];
+  g.deck = [C(220, 7, 'c'), C(222, 2, 'd'), C(223, 9, 'h')]; // stocked: the draw must not empty the deck (deck-out rule) or the discard ends the round
   check('(b) first player draws from the deck instead', applyDraw(g, 0, 'deck') === true);
   check('(b) first discard covers the flip and becomes live', doDiscard(g, 0, 202) === true && g.liveDiscardId === 202 && topId(g) === 202 && g.discardPile.length === 2);
   check('(b) knock registers', registerKnock(g, 2) === true);
-  g.deck = [C(221, 8, 's')]; // penalty card source
+  g.deck = [C(224, 4, 'd'), C(221, 8, 's')]; // penalty pops the LAST card (221) and one must remain, or the round ends before the next seat is up
   resolveWindow(g);
   check('(b) knocker holds the discard and the penalty card', g.seats[2].hand.some(c => c.id === 202) && g.seats[2].hand.some(c => c.id === 221));
   check('(b) flip card is exposed on top again', topId(g) === 201 && g.discardPile.length === 1);
@@ -137,6 +140,7 @@ const topId = g => g.discardPile.length ? g.discardPile[g.discardPile.length - 1
 {
   const A = C(301, 10, 'd');
   const g = makeGame([[A, C(311, 2, 'h')], [C(312, 5, 's')], [C(313, 7, 'h')], [C(314, 9, 'c')]]);
+  g.deck = [C(320, 3, 'h'), C(321, 6, 'c')]; // stocked deck: with an empty deck this discard would end the round (deck-out rule) instead of opening a window
   doDiscard(g, 0, 301);
   resolveWindow(g); // window expires untaken -> seat 1 draws
   check('(c) fresh discard is live after the window', g.liveDiscardId === 301 && view(g).discardLive === true);
@@ -180,27 +184,15 @@ const topId = g => g.discardPile.length ? g.discardPile[g.discardPile.length - 1
   check('(e) dead card still sits on the pile, still not live', topId(g) === 501 && g.liveDiscardId === null);
 }
 
-/* ============ (f) checkDeck: preserved top keeps liveness; buried live card clears ============ */
+/* ============ (f) NO reshuffle (rule change 2026-12-11): an empty deck is never rebuilt ============ */
 {
   const g = makeGame([[], [], [], []]);
   g.discardPile = [C(601, 2, 'd'), C(602, 8, 'h'), C(603, 12, 's')];
   g.liveDiscardId = 603; g.deck = [];
-  checkDeck(g);
-  check('(f) reshuffle keeps the live top on the pile and live', topId(g) === 603 && g.liveDiscardId === 603 && g.deck.length === 2);
-}
-{
-  const g = makeGame([[], [], [], []]);
-  g.discardPile = [C(611, 2, 'd'), C(612, 8, 'h')]; // live card NOT on top (defensive case)
-  g.liveDiscardId = 611; g.deck = [];
-  checkDeck(g);
-  check('(f) a live card shuffled into the deck stops being live', g.liveDiscardId === null && topId(g) === 612 && g.deck.some(c => c.id === 611));
-}
-{
-  const g = makeGame([[], [], [], []]);
-  g.discardPile = [C(621, 5, 'c')];
-  g.liveDiscardId = 621; g.deck = [];
-  checkDeck(g);
-  check('(f) single-card pile is untouched by checkDeck', g.discardPile.length === 1 && g.liveDiscardId === 621 && g.deck.length === 0);
+  g.turn = 0; g.stage = 'draw';
+  check('(f) deck draw with an empty deck is refused — no reshuffle rebuilds it', applyDraw(g, 0, 'deck') === false);
+  check('(f) the discard pile is untouched (live top still on top, still live)', topId(g) === 603 && g.liveDiscardId === 603 && g.discardPile.length === 3 && g.deck.length === 0);
+  check('(f) the live discard can still be taken instead', applyDraw(g, 0, 'discard') === true && g.seats[0].hand.some(c => c.id === 603));
 }
 
 /* ============ (g) snapshot round-trip carries liveDiscardId ============ */

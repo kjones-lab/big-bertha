@@ -556,7 +556,7 @@ function newGame(room) {
     room, mode: room.mode, round: 1, dealer: crypto.randomInt(4), phase: 'arrange',
     seats: room.seats, deck: [], discardPile: [], lastDiscard: null, lastDiscardTaker: null, lastDiscardKind: null, flipId: null, flipCard: null, liveDiscardId: null, flipBeat: false,
     turn: -1, stage: null, playsLeft: 0, laidThisTurn: false, drawnId: null, drawnFromPile: false, mustDeck: false,
-    window: null, outSeat: -1, timers: [], paused: false, track: { takes: {}, knockInterest: {}, discards: [] },
+    window: null, outSeat: -1, endReason: null, timers: [], paused: false, track: { takes: {}, knockInterest: {}, discards: [] },
     snapshots: [], ended: false,
   };
   game.seats.forEach(s => { s.total = 0; s.roundScores = []; s.jokersUsed = 0; s.quit = s.quit && false; s.rematch = false; clearAwayTimers(s); });
@@ -582,6 +582,7 @@ function startRound(game) {
   game.flipCard = null;
   game.window = null;
   game.outSeat = -1;
+  game.endReason = null;
   game.phase = 'arrange';
   game.stage = null;
   if (game.round > 1) game.dealer = (game.dealer + 1) % 4;
@@ -746,8 +747,8 @@ function registerKnock(game, seatIdx) {
   return true;
 }
 /* A card taken off the discard pile must leave the pile exactly once —
-   otherwise the same card id lives in a hand AND on the pile, and a later
-   reshuffle deals it a second time (true duplication). The taken card is
+   otherwise the same card id lives in a hand AND on the pile at the
+   same time (true duplication). The taken card is
    the pile top, so match by id searching from the top end. The readout
    state (lastDiscard / lastDiscardTaker) is separate and is NOT touched:
    it keeps showing the taken card with its taker credited. */
@@ -791,21 +792,16 @@ function resolveWindow(game) {
     if (game.lastDiscard && game.lastDiscard.id === w.card.id) game.lastDiscardTaker = winner;
     trackTake(game, winner, w.card);
     if (game.deck.length) s.hand.push(game.deck.pop()); // penalty card
+    // NEW RULE (user, 2026-12-11): if the penalty card emptied the
+    // deck, the round ends right here — the winner keeps both cards
+    // (they count in the winner's points) and the next player's turn
+    // never begins.
+    if (!game.deck.length) { endRound(game, -1); return; }
     beginTurn(game, w.nextSeat, { mustDeck: true });
   } else {
     beginTurn(game, w.nextSeat, {});
   }
   broadcastRoom(game.room);
-}
-function checkDeck(game) {
-  if (!game.deck.length && game.discardPile.length > 1) {
-    const top = game.discardPile.pop();
-    game.deck = shuffle(game.discardPile);
-    game.discardPile = [top];
-    // the pile top is preserved in place, so a live top stays live; a live
-    // card anywhere else just went into the deck and is no longer live
-    if (game.liveDiscardId != null && game.liveDiscardId !== top.id) game.liveDiscardId = null;
-  }
 }
 function doDiscard(game, seatIdx, cardId) {
   const s = game.seats[seatIdx];
@@ -830,6 +826,14 @@ function doDiscard(game, seatIdx, cardId) {
   game.liveDiscardId = card.id;
   game.track.discards.push({ rank: card.rank, suit: card.suit, joker: card.joker, by: seatIdx });
   if (!s.hand.length) { endRound(game, seatIdx); return true; }
+  // NEW RULE (user, 2026-12-11): if the deck is empty, this discard is
+  // the last play of the round — it lands, every hand is scored exactly
+  // as it stands, and NO knock window opens on it. The deck can only
+  // be empty here because the current turn's draw took its last card
+  // (the knock-penalty path ends the round before any further turn
+  // begins, and a window can only exist if the discard that opened it
+  // landed with cards still in the deck).
+  if (!game.deck.length) { endRound(game, -1); return true; }
   openWindow(game, card, seatIdx);
   return true;
 }
@@ -837,6 +841,10 @@ function endRound(game, outSeat) {
   clearGameTimers(game);
   game.phase = 'roundEnd';
   game.outSeat = outSeat;
+  // outSeat -1 is the deck-out ending (NEW RULE, 2026-12-11): nobody
+  // went out, so nobody scores 0 — the `i === outSeat` test below never
+  // matches -1 and every player counts their hand exactly as it stands.
+  game.endReason = outSeat >= 0 ? 'out' : 'deck';
   game.window = null;
   game.seats.forEach((s, i) => {
     const pts = i === outSeat ? 0 : handPoints(s.hand);
@@ -882,7 +890,6 @@ function applyDraw(game, seatIdx, source) {
     // credited until the next discard — it never falls back to an older card
     if (game.lastDiscard && game.lastDiscard.id === card.id) game.lastDiscardTaker = seatIdx;
   } else {
-    checkDeck(game);
     if (!game.deck.length) return false;
     card = game.deck.pop();
   }
@@ -891,6 +898,11 @@ function applyDraw(game, seatIdx, source) {
   game.drawnFromPile = source !== 'deck'; // 'discard' and 'flip' are pile pickups
   game.stage = 'act';
   if (source !== 'deck') trackTake(game, seatIdx, card);
+  // NEW RULE (user, 2026-12-11): the deck is never rebuilt from the
+  // discard pile. If this draw took the deck's LAST card, nothing
+  // special happens yet — the turn proceeds normally (lay down, pile
+  // plays, then the discard), and the round ends the moment this
+  // turn's discard lands (see doDiscard).
   return true;
 }
 function applyLaydown(game, seatIdx, groupsInput) {
@@ -1689,7 +1701,7 @@ function viewFor(room, viewerIdx) {
         card: cardPub(game.window.card), discarder: game.window.discarder, nextSeat: game.window.nextSeat,
         knocks: [...game.window.knocks.keys()], endsAt: game.window.endsAt || 0,
       } : null,
-      outSeat: game.outSeat, places: game.places || null,
+      outSeat: game.outSeat, endReason: game.endReason || null, places: game.places || null,
       myHand: viewerIdx >= 0 && room.seats[viewerIdx] ? room.seats[viewerIdx].hand.map(cardPub) : [],
       myDown: viewerIdx >= 0 && room.seats[viewerIdx] ? !!room.seats[viewerIdx].down : false,
     };
@@ -1736,7 +1748,7 @@ function snapshotGame(game) {
     round: game.round, dealer: game.dealer, phase: game.phase, stage: game.stage, turn: game.turn,
     playsLeft: game.playsLeft, laidThisTurn: game.laidThisTurn, drawnId: game.drawnId, drawnFromPile: game.drawnFromPile, mustDeck: game.mustDeck,
     flipAvailable: game.flipAvailable, deck: game.deck, discardPile: game.discardPile, lastDiscard: game.lastDiscard, lastDiscardTaker: game.lastDiscardTaker, lastDiscardKind: game.lastDiscardKind, flipId: game.flipId, liveDiscardId: game.liveDiscardId,
-    flipCard: game.flipCard, outSeat: game.outSeat, track: game.track,
+    flipCard: game.flipCard, outSeat: game.outSeat, endReason: game.endReason, track: game.track,
     seats: game.seats.map(s => ({ hand: s.hand, down: s.down, piles: s.piles, ready: s.ready, total: s.total, roundScores: s.roundScores, jokersUsed: s.jokersUsed })),
   });
   game.snapshots.push(snap);
@@ -1747,7 +1759,7 @@ function restoreSnapshot(game) {
   if (!snap) return false;
   const d = JSON.parse(snap);
   clearGameTimers(game);
-  Object.assign(game, { round: d.round, dealer: d.dealer, phase: d.phase, stage: d.stage, turn: d.turn, playsLeft: d.playsLeft, laidThisTurn: d.laidThisTurn, drawnId: d.drawnId, drawnFromPile: !!d.drawnFromPile, mustDeck: d.mustDeck, flipAvailable: d.flipAvailable, deck: d.deck, discardPile: d.discardPile, lastDiscard: d.lastDiscard, lastDiscardTaker: d.lastDiscardTaker != null ? d.lastDiscardTaker : null, lastDiscardKind: d.lastDiscardKind || null, flipId: d.flipId != null ? d.flipId : null, liveDiscardId: d.liveDiscardId != null ? d.liveDiscardId : null, flipCard: d.flipCard, outSeat: d.outSeat, track: d.track, window: null });
+  Object.assign(game, { round: d.round, dealer: d.dealer, phase: d.phase, stage: d.stage, turn: d.turn, playsLeft: d.playsLeft, laidThisTurn: d.laidThisTurn, drawnId: d.drawnId, drawnFromPile: !!d.drawnFromPile, mustDeck: d.mustDeck, flipAvailable: d.flipAvailable, deck: d.deck, discardPile: d.discardPile, lastDiscard: d.lastDiscard, lastDiscardTaker: d.lastDiscardTaker != null ? d.lastDiscardTaker : null, lastDiscardKind: d.lastDiscardKind || null, flipId: d.flipId != null ? d.flipId : null, liveDiscardId: d.liveDiscardId != null ? d.liveDiscardId : null, flipCard: d.flipCard, outSeat: d.outSeat, endReason: d.endReason || null, track: d.track, window: null });
   d.seats.forEach((ss, i) => { const s = game.seats[i]; s.hand = ss.hand; s.down = ss.down; s.piles = ss.piles; s.ready = ss.ready; s.total = ss.total; s.roundScores = ss.roundScores; s.jokersUsed = ss.jokersUsed; });
   if (game.phase === 'turn' && seatBotControlled(game.seats[game.turn])) botTakeTurn(game, game.turn);
   if (game.phase === 'arrange') later(game, R(800, 1600), () => maybeFlip(game));
@@ -1785,7 +1797,7 @@ function serializeGame(room) {
     flipAvailable: game.flipAvailable, deck: game.deck, discardPile: game.discardPile,
     lastDiscard: game.lastDiscard, lastDiscardTaker: game.lastDiscardTaker, lastDiscardKind: game.lastDiscardKind,
     flipId: game.flipId, flipCard: game.flipCard, liveDiscardId: game.liveDiscardId,
-    outSeat: game.outSeat, track: game.track,
+    outSeat: game.outSeat, endReason: game.endReason || null, track: game.track,
     // a knock window is saved as its card + seats only: any knocks
     // already registered are dropped, and the window restarts fresh
     // (full 5s, bot decisions re-armed) when the game is resumed
@@ -1841,6 +1853,7 @@ function buildSavedRoom(save) {
   game.liveDiscardId = save.liveDiscardId != null ? save.liveDiscardId : null;
   game.flipAvailable = cz(save.flipAvailable);
   game.outSeat = save.outSeat != null ? save.outSeat : -1;
+  game.endReason = save.endReason || null;
   game.track = save.track || { takes: {}, knockInterest: {}, discards: [] };
   game.window = save.window ? {
     card: cz(save.window.card), discarder: save.window.discarder, nextSeat: save.window.nextSeat,

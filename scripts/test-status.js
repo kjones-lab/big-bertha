@@ -5,7 +5,7 @@
    public/index.html:
    - flip:            "Flip card: A♠ — KNOCK to go first."
    - window, viewer is not the next player: "Tammy Two-Shoes discarded the A♠."
-   - window, viewer IS the next player:     "Tammy Two-Shoes discarded the A♦ — MINE! takes it free."
+   - window, viewer IS the next player:     "Tammy Two-Shoes discarded the A♦." (same plain form — the " — MINE! takes it free." suffix was dropped at the user's request)
    - the old long forms are gone from the client;
    - exactly ONE element carries the note: the client has a single
      #status element and a single writer for it (the reported duplicate
@@ -76,7 +76,20 @@ function game(over) {
   const g = game({ phase: 'window', window: { discarder: 1, nextSeat: 2, knocks: [], card: { rank: 1, suit: 'd', joker: false } } });
   const view = { you: 2, game: g };
   const { statusMsg } = fns(view);
-  check('(c) window note for the next player', statusMsg(g, {}) === 'Tammy Two-Shoes discarded the A♦ — MINE! takes it free.', statusMsg(g, {}));
+  check('(c) window note for the next player is the plain discard form (no MINE! suffix)',
+    statusMsg(g, {}) === 'Tammy Two-Shoes discarded the A♦.', statusMsg(g, {}));
+}
+
+/* ---- the dropped suffix appears in NO window state, for any viewer role ---- */
+{
+  let leaked = '';
+  for (const you of [0, 1, 2, 3]) {
+    const g = game({ phase: 'window', window: { discarder: 1, nextSeat: 2, knocks: [], card: { rank: 1, suit: 'd', joker: false } } });
+    const { statusMsg } = fns({ you, game: g });
+    const out = statusMsg(g, {});
+    if (out.includes('MINE! takes it free')) leaked = 'viewer ' + you + ': ' + out;
+  }
+  check('(c2) "MINE! takes it free" appears in no window state', leaked === '', leaked);
 }
 
 /* ---- the discarder's own text is untouched ---- */
@@ -123,12 +136,31 @@ function game(over) {
   check('(d) no coaching fragment in any turn state', leaked === '', leaked);
 }
 
+/* ---- (e) arrange phase: only "Arrange your hand" for the not-yet-ready viewer ---- */
+{
+  const g = game({ phase: 'arrange' });
+  const view = { you: 0, game: g };
+  const { statusMsg } = fns(view);
+  check('(e) arrange note for the not-yet-ready viewer is exactly the bare line',
+    statusMsg(g, { ready: false }) === 'Arrange your hand', statusMsg(g, { ready: false }));
+  check('(e) arrange note with no ready flag is the same bare line',
+    statusMsg(g, {}) === 'Arrange your hand', statusMsg(g, {}));
+  const out = statusMsg(g, { ready: false });
+  check('(e) old arrange fragments no longer appear in that state',
+    !out.includes('no clock') && !out.includes('Tap READY when you are set'), out);
+  check('(e) waiting-for-others text is unchanged',
+    statusMsg(g, { ready: true }) === 'Waiting for everyone to be ready…', statusMsg(g, { ready: true }));
+  check('(e) old arrange sentence gone from statusMsg source, new bare form present',
+    !statusSrc.includes('Arrange your hand — no clock. Tap READY when you are set.') &&
+    statusSrc.includes("return me.ready ? 'Waiting for everyone to be ready…' : 'Arrange your hand';"));
+}
+
 /* ---- the old long forms are gone ---- */
 check('old MINE! sentence is gone', !html.includes('is yours FREE with MINE!'));
 check('old KNOCK sentence is gone', !html.includes('KNOCK to steal it'));
 check('old flip sentence is gone', !html.includes('Flip card! First KNOCK takes it'));
 check('new flip form present in statusMsg source', statusSrc.includes("'Flip card: ' + cardText(g.flipCard) + ' — KNOCK to go first.'"));
-check('new MINE! form present in statusMsg source', statusSrc.includes("' — MINE! takes it free.'"));
+check('MINE! suffix gone from statusMsg source', !statusSrc.includes('MINE! takes it free'));
 check('old turn coaching gone from statusMsg source',
   !statusSrc.includes('tap cards to pick your laydown') && !statusSrc.includes('Or just discard') &&
   !statusSrc.includes('is playing') && !statusSrc.includes('is thinking') &&

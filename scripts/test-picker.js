@@ -177,13 +177,15 @@ check("own-pile rows are gold-tinted", /\.playrow\.own\{[^}]*background:#fff6da/
 check('old text-button picker is gone (no playLabels, no "Add to" buttons)',
   !html.includes('function playLabels') && !html.includes("'Add to '") && !html.includes('Extend '));
 check('titles kept: single + batch', html.includes("$('playsTitle').textContent = 'Play this card where?';") && html.includes("$('playsTitle').textContent = 'Play these cards where?';"));
-check('no-play texts kept (single + batch)',
-  html.includes('That card does not play on any pile right now.') && html.includes('No legal play for this card right now — it will be left out of this batch.'));
+check('no-play presentation (single): user message is the title, old sentence gone; batch note unchanged',
+  html.includes("$('playsTitle').textContent = \"There isn't any plays on the board for this card\";") &&
+  !html.includes('That card does not play on any pile right now.') &&
+  html.includes('No legal play for this card right now — it will be left out of this batch.'));
 check('batch chosen-row state is the .sel row class (not a gold button)',
   fnBody(html, 'function renderBatchPlays', 'renderBatchPlays').includes("row.classList.add('sel')") &&
   /\.playrow\.sel\{[^}]*outline:3px solid var\(--gold\)/.test(html));
-check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v27-deckout'));
-check('service-worker cache bumped to bertha-shell-v28', sw.includes("const CACHE = 'bertha-shell-v28';"));
+check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v28-noplays'));
+check('service-worker cache bumped to bertha-shell-v29', sw.includes("const CACHE = 'bertha-shell-v29';"));
 
 /* ================= Part 2: Chromium DOM + geometry ================= */
 const PUB = path.join(root, 'public');
@@ -289,6 +291,46 @@ const FIXTURE = `
     d = await page.evaluate(() => ({ sent: window.__sent[window.__sent.length - 1] }));
     check('DOM replace: the chosen joker landing rides the descriptor (jokerNewAs 5)',
       d.sent.a === 'pilePlay' && d.sent.play.kind === 'run-replace' && d.sent.play.jokerId === 70 && d.sent.play.jokerNewAs === 5, JSON.stringify(d.sent));
+
+    /* no-plays single flow: only the user message, the card picture, Cancel */
+    await page.evaluate(() => renderPlays({ cardId: 102, plays: [] }));
+    d = await page.evaluate(() => {
+      const modal = document.querySelector('#ovlPlays .modal');
+      const pic = document.querySelector('#playsBody .playshead .card');
+      return {
+        on: document.querySelector('#ovlPlays').classList.contains('on'),
+        title: document.querySelector('#playsTitle').textContent,
+        modalText: modal.textContent,
+        cardInBody: !!pic,
+        heroW: pic ? pic.getBoundingClientRect().width : 0,
+        heroH: pic ? pic.getBoundingClientRect().height : 0,
+        rows: window.__rows().length,
+        cancelPresent: !!document.querySelector('#btnCancelPlays'),
+      };
+    });
+    check('DOM no-plays: modal opens with the user message as the heading, nothing else as title',
+      d.on && d.title === "There isn't any plays on the board for this card", d.title);
+    check('DOM no-plays: the exact sentence is present and the card picture is rendered at hero size',
+      d.modalText.includes("There isn't any plays on the board for this card") && d.cardInBody &&
+      Math.abs(d.heroW - 44) <= 1 && Math.abs(d.heroH - 62) <= 1, JSON.stringify(d));
+    check('DOM no-plays: no option rows, Cancel button present',
+      d.rows === 0 && d.cancelPresent, JSON.stringify(d));
+    check('DOM no-plays: the old picker texts are absent from the modal',
+      !d.modalText.includes('Play this card where?') && !d.modalText.includes("You're playing your") &&
+      !d.modalText.includes('does not play on any pile'), d.modalText.slice(0, 140));
+    await page.click('#btnCancelPlays');
+    d = await page.evaluate(() => ({ on: document.querySelector('#ovlPlays').classList.contains('on') }));
+    check('DOM no-plays: Cancel closes the modal', d.on === false);
+
+    /* has-plays single flow right after: completely unchanged */
+    await page.evaluate(() => renderPlays({ cardId: 102, plays: [{ cardId: 102, pileId: 13, kind: 'run-extend', as: 4 }] }));
+    d = await page.evaluate(() => ({
+      title: document.querySelector('#playsTitle').textContent,
+      rows: window.__rows().length,
+      headTxt: document.querySelector('#playsBody .phtxt').textContent,
+    }));
+    check('DOM has-plays (after no-plays): title, header line and option rows unchanged',
+      d.title === 'Play this card where?' && d.rows === 1 && d.headTxt === "You're playing your 4♠.", JSON.stringify(d));
 
     /* batch flow: shared rows, pre-choice, confirm gating, ordered send */
     await page.evaluate(() => { window.__sent = []; renderBatchPlays({ ids: [101, 102], results: {

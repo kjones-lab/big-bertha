@@ -122,8 +122,10 @@ const FIXTURE = `
   const m = await page.evaluate(() => window.__probe());
   check('next player: button shown with MINE! label', m.shown && m.label === 'MINE!', m.label);
   check('MINE! button also clear of the hand', m.overlap === false);
-  const cm = await page.evaluate(() => window.__carriers('MINE! takes it free.'));
-  check('MINE! note carried by exactly one element (#status)', cm.length === 1 && cm[0] === 'status', JSON.stringify(cm));
+  const cm = await page.evaluate(() => window.__carriers('Tammy Two-Shoes discarded the A♠.'));
+  check('next-player note is the plain discard note, carried by exactly one element (#status)', cm.length === 1 && cm[0] === 'status', JSON.stringify(cm));
+  const cmOld = await page.evaluate(() => window.__carriers('MINE! takes it free.'));
+  check('no element carries the dropped "MINE! takes it free." suffix', cmOld.length === 0, JSON.stringify(cmOld));
 
   /* ---- flip race: KNOCK shown in flow, note rendered once ---- */
   await page.evaluate(() => window.__setState(window.__F(), 0));

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v27-deckout -->
+<!-- bertha-client: select-laydown-v28-noplays -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1390,11 +1390,10 @@ function attachCardGestures(el, card) {
 }
 function statusMsg(g, me) {
   const name = i => g.seats[i] ? g.seats[i].name : '';
-  if (g.phase === 'arrange') return me.ready ? 'Waiting for everyone to be ready…' : 'Arrange your hand — no clock. Tap READY when you are set.';
+  if (g.phase === 'arrange') return me.ready ? 'Waiting for everyone to be ready…' : 'Arrange your hand';
   if (g.phase === 'flip') return 'Flip card: ' + cardText(g.flipCard) + ' — KNOCK to go first.';
   if (g.phase === 'window' && g.window) {
     if (g.window.discarder === view.you) return 'You discarded the ' + cardText(g.window.card) + '. The table is deciding…';
-    if (g.window.nextSeat === view.you) return name(g.window.discarder) + ' discarded the ' + cardText(g.window.card) + ' — MINE! takes it free.';
     return name(g.window.discarder) + ' discarded the ' + cardText(g.window.card) + '.';
   }
   if (g.phase === 'turn') {
@@ -1688,15 +1687,21 @@ function playsHead(card, text) {
 function renderPlays(m) {
   const g = view.game;
   const body = $('playsBody');
-  $('playsTitle').textContent = 'Play this card where?';
   body.innerHTML = '';
   const card = g.myHand.find(c => c.id === m.cardId);
-  if (card) body.appendChild(playsHead(card, "You're playing your " + bbCardName(card) + '.'));
   if (!card || !m.plays.length) {
-    const p = document.createElement('p');
-    p.textContent = 'That card does not play on any pile right now.';
-    body.appendChild(p);
+    /* No plays for this card: the modal is only the message, the card
+       picture, and Cancel — no title question, no "You're playing" line. */
+    $('playsTitle').textContent = "There isn't any plays on the board for this card";
+    if (card) {
+      const head = document.createElement('div');
+      head.className = 'playshead';
+      head.appendChild(cardEl(card, { hero: true }));
+      body.appendChild(head);
+    }
   } else {
+    $('playsTitle').textContent = 'Play this card where?';
+    body.appendChild(playsHead(card, "You're playing your " + bbCardName(card) + '.'));
     appendPlayGroups(body, g, playOptions(g, card, m.plays), opt => buildPlayRow(g, opt, o => {
       send({ t: 'act', a: 'pilePlay', play: o.play });
       selected.clear(); selOrder = [];

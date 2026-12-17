@@ -137,10 +137,16 @@ check('selection order is tracked for the batch', html.includes('let selOrder = 
 check('admin panel has a Set rank control per row', html.includes('Set rank</button>') && html.includes('window.adminSetRank'));
 check('rank edit prompts and validates 0-100 before sending',
   html.includes("(0–100):'") && html.includes("t: 'adminSetRank'"));
+check('admin panel has a Delete control per row', html.includes('Delete</button>') && html.includes('window.adminDeleteUser'));
+check('delete confirms before sending',
+  html.includes('permanently deleted. This cannot be undone.') && html.includes("t: 'adminDeleteUser'"));
+check('fan rule: covered cards hide the center pip (board + plays fans)',
+  html.includes('#boardwrap .pile .card:not(:last-child) .pip{display:none;}') &&
+  html.includes('.playfan .card:not(:last-child) .pip{display:none;}'));
 
 /* ============ Item 5 leftovers ============ */
 check('no selection-count row remains anywhere', !html.includes('id="selcount"') && !html.includes('selcountTxt') && !html.includes('btnClearSel'));
-check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v30-privacy'));
+check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v32-fansuit-deluser'));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL CHECKS PASSED');
 process.exit(failures ? 1 : 0);

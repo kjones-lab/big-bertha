@@ -612,11 +612,13 @@ function bootSeat(room, idx) {
 function pauseGame(game) {
   if (!game || game.ended || game.paused) return;
   game.paused = true;
+  game.pausedAt = Date.now(); // the abandoned-game reaper's clock starts here
   clearGameTimers(game);
 }
 function resumeGame(game) {
   if (!game || !game.paused) return; // idempotent: a no-op when not paused
   game.paused = false;
+  game.pausedAt = 0;
   if (game.phase === 'arrange') {
     later(game, 600, () => maybeFlip(game));
   } else if (game.phase === 'flip') {
@@ -1982,6 +1984,30 @@ function destroyRoom(room) {
   room.seats.forEach(s => { clearAwayTimers(s); if (s && s.acct) acctRoom.delete(s.acct); });
   if (room.code) rooms.delete(room.code);
 }
+/* A paused one-human game whose player never returns would otherwise sit
+   in its room forever — the account shows IN GAME for days (Kyle's
+   report, 2026-12-16: Test / Winner / SpicyButtHole). Solo rooms are not
+   in the rooms map at all, so the sweep walks acctRoom, the same
+   registry accountInGame reads. A game paused with its only human
+   disconnected past the reap window is destroyed: no penalty, no
+   record — the same terms as a game interrupted by a server restart.
+   SAVE & LEAVE is the durable way to keep a solo game; pause is only
+   for stepping away. */
+const GAME_REAP_MS = Math.max(0, Number(process.env.BERTHA_GAME_REAP_MS) || 24 * 60 * 60 * 1000);
+const GAME_REAP_CHECK_MS = Math.max(1000, Number(process.env.BERTHA_GAME_REAP_CHECK_MS) || 10 * 60 * 1000);
+function reapAbandonedGames() {
+  const now = Date.now();
+  [...new Set(acctRoom.values())].forEach(room => {
+    if (room.phase !== 'game' || !room.game || room.game.ended || !room.game.paused) return;
+    if (roomHumanCount(room) !== 1) return;
+    const seat = room.seats.find(s => s && !s.isBot && s.acct);
+    if (!seat || seat.connected) return;
+    const since = room.game.pausedAt || room.createdAt;
+    if (now - since > GAME_REAP_MS) destroyRoom(room);
+  });
+}
+const gameReapTimer = setInterval(reapAbandonedGames, GAME_REAP_CHECK_MS);
+if (gameReapTimer.unref) gameReapTimer.unref();
 function fillBots(room) {
   const taken = room.seats.map(s => s.name);
   const need = 4 - room.seats.length;
@@ -2069,6 +2095,7 @@ function onDisconnect(conn) {
       // game until the player returns and taps continue — no bot covers
       // for him, not even on his own turn
       pauseGame(game);
+      if (!game.pausedAt) game.pausedAt = Date.now(); // a save-restored game is already paused — stamp its clock too
     }
     // multiplayer: disconnection itself triggers nothing — the dropped
     // player simply cannot interact, so the idle clocks (armed at their
@@ -2224,6 +2251,61 @@ function handleMsg(conn, m) {
       return;
     }
     target.rank = rank;
+    saveStore();
+    const users = Object.values(store.accounts)
+      .map(a => ({ username: a.username, screenName: a.screenName, rank: a.rank, inGame: accountInGame(a.username) }))
+      .sort((a, b) => a.screenName.localeCompare(b.screenName));
+    send(ws, { t: 'adminUsers', total: users.length, users });
+    return;
+  }
+  if (m.t === 'adminDeleteUser') {
+    // same server-side gate as the users list. Deleting removes the
+    // account, its token, its records/rank, any saved game, and its
+    // outstanding transfer codes — permanently. The admin can never
+    // delete their own account. Room handling: in a live multiplayer
+    // game with other humans, a bot inherits the seat (the mid-game
+    // quit transformation, but no penalty — this is an admin action,
+    // not a quit) so the game is never stranded; any other room the
+    // account is sitting in (a lobby, a paused solo game) is torn down
+    // with the account.
+    if (!isAdmin(acct)) { send(ws, { t: 'error', msg: 'Admin only.' }); return; }
+    const target = store.accounts[String(m.username || '')];
+    if (!target) { send(ws, { t: 'error', msg: 'No such account.' }); return; }
+    if (target.username === acct.username) { send(ws, { t: 'error', msg: 'You cannot delete your own admin account.' }); return; }
+    const tRoom = acctRoom.get(target.username);
+    if (tRoom) {
+      const idx = tRoom.seats.findIndex(s => s.acct === target.username);
+      if (idx >= 0 && tRoom.phase === 'game' && tRoom.game && !tRoom.game.ended && roomHumanCount(tRoom) > 1) {
+        const seat = tRoom.seats[idx];
+        clearAwayTimers(seat);
+        const bot = makeSeat({ name: pickBotNames(1, tRoom.seats.map(s => s.name))[0] || 'Big Earl', isBot: true });
+        bot.hand = seat.hand; bot.down = seat.down; bot.piles = seat.piles; bot.total = seat.total;
+        bot.roundScores = seat.roundScores; bot.jokersUsed = seat.jokersUsed; bot.connected = true; bot.ready = true;
+        tRoom.seats[idx] = bot;
+        acctRoom.delete(target.username);
+        if (tRoom.game.phase === 'turn' && tRoom.game.turn === idx) botTakeTurn(tRoom.game, idx);
+        if (tRoom.game.phase === 'arrange') later(tRoom.game, 600, () => maybeFlip(tRoom.game));
+        broadcastRoom(tRoom);
+      } else if (tRoom.phase === 'lobby') {
+        if (idx >= 0) removeSeatFromLobby(tRoom, idx);
+        if (!tRoom.seats.some(s => !s.isBot)) destroyRoom(tRoom);
+      } else {
+        destroyRoom(tRoom);
+      }
+    }
+    // a live connection on the doomed account gets a notice and is
+    // closed; with the token gone, its next sign-in starts fresh.
+    const live = acctConn.get(target.username);
+    if (live && live.ws) {
+      try { send(live.ws, { t: 'notice', msg: 'This account was deleted by the admin.' }); live.ws.close(); } catch (e) {}
+    }
+    acctConn.delete(target.username);
+    if (target.token && store.tokens) delete store.tokens[target.token];
+    delete store.accounts[target.username];
+    delete store.saves[target.username];
+    Object.keys(store.transferCodes || {}).forEach(code => {
+      if (store.transferCodes[code].username === target.username) delete store.transferCodes[code];
+    });
     saveStore();
     const users = Object.values(store.accounts)
       .map(a => ({ username: a.username, screenName: a.screenName, rank: a.rank, inGame: accountInGame(a.username) }))

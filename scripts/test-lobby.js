@@ -43,6 +43,12 @@ check('reap only arms when every human seat is disconnected',
 check('adminSetRank is gated by the same isAdmin check as the users list',
   serverSrc.includes("if (m.t === 'adminSetRank')") &&
   serverSrc.includes('Rank must be a whole number from 0 to 100.'));
+check('adminDeleteUser is gated by the same isAdmin check and refuses self-deletion',
+  serverSrc.includes("if (m.t === 'adminDeleteUser')") &&
+  serverSrc.includes('You cannot delete your own admin account.'));
+check('abandoned paused games are reaped (the stuck IN GAME fix)',
+  serverSrc.includes('function reapAbandonedGames()') && serverSrc.includes('BERTHA_GAME_REAP_MS') &&
+  serverSrc.includes('game.pausedAt = Date.now()'));
 
 /* ---- harness ---- */
 const PORT = 9350 + Math.floor(Math.random() * 400);
@@ -101,7 +107,7 @@ const emptyStats = () => ({ games: 0, wins: 0, seconds: 0, thirds: 0, fourths: 0
     tokens: { [adminToken]: adminName },
   }));
   const child = spawn(process.execPath, [path.join(root, 'server.js')], {
-    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, ADMIN_USERNAME: adminName, BERTHA_LOBBY_REAP_MS: '1500' },
+    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, ADMIN_USERNAME: adminName, BERTHA_LOBBY_REAP_MS: '1500', BERTHA_GAME_REAP_MS: '1500', BERTHA_GAME_REAP_CHECK_MS: '1000' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let serverLog = '';
@@ -214,6 +220,51 @@ const emptyStats = () => ({ games: 0, wins: 0, seconds: 0, thirds: 0, fourths: 0
     const finalList = await admin.waitFor(m => m.t === 'adminUsers' && admin.msgs.indexOf(m) >= listMark && m.users.some(u => u.username === hostUser), 7000, 'final list');
     check('refused edits changed nothing (rank still 42)',
       finalList.users.find(u => u.username === hostUser).rank === 42);
+
+    /* ===== Item 8: admin account deletion ===== */
+    const doomed = new Client(PORT); await doomed.open();
+    doomed.send({ t: 'createAccount', name: 'Doomed' });
+    const doomedAuth = await doomed.waitFor(m => m.t === 'authed', 7000, 'doomed authed');
+    const doomedUser = doomedAuth.acct.username;
+    const hfMark = hostFresh.msgs.length;
+    hostFresh.send({ t: 'adminDeleteUser', username: doomedUser });
+    const delRefused = await hostFresh.waitFor(m => m.t === 'error' && hostFresh.msgs.indexOf(m) >= hfMark, 7000, 'non-admin delete refused');
+    check('a non-admin account deletion is refused', delRefused.msg === 'Admin only.', delRefused.msg);
+    admin.send({ t: 'adminDeleteUser', username: adminName });
+    const selfRefused = await admin.waitFor(m => m.t === 'error' && /cannot delete your own/.test(m.msg || ''), 7000, 'self delete refused');
+    check('the admin cannot delete their own account', !!selfRefused, selfRefused.msg);
+    const delMark = admin.msgs.length;
+    admin.send({ t: 'adminDeleteUser', username: doomedUser });
+    const afterDel = await admin.waitFor(m => m.t === 'adminUsers' && admin.msgs.indexOf(m) >= delMark && !m.users.some(u => u.username === doomedUser), 7000, 'doomed deleted');
+    check('admin deletes an account and it leaves the users list', !!afterDel);
+    await sleep(300);
+    check('the deleted account is told and disconnected',
+      doomed.msgs.some(m => m.t === 'notice' && /deleted by the admin/.test(m.msg || '')) && doomed.closed,
+      'closed=' + doomed.closed);
+    admin.send({ t: 'adminDeleteUser', username: doomedUser });
+    const goneRefused = await admin.waitFor(m => m.t === 'error' && m.msg === 'No such account.', 7000, 're-delete refused');
+    check('deleting a missing account is refused', !!goneRefused, goneRefused.msg);
+    doomed.close();
+
+    /* ===== Item 9: an abandoned paused solo game is reaped ===== */
+    const zombie = new Client(PORT); await zombie.open();
+    zombie.send({ t: 'createAccount', name: 'Zombie' });
+    const zombieAuth = await zombie.waitFor(m => m.t === 'authed', 7000, 'zombie authed');
+    const zombieUser = zombieAuth.acct.username;
+    zombie.send({ t: 'startSingle' });
+    await zombie.waitView(v => v.phase === 'game', 7000, 'zombie solo game started');
+    zombie.close(); // app closed mid-game: the solo game pauses and is abandoned
+    let reaped = false;
+    for (let i = 0; i < 14 && !reaped; i++) {
+      await sleep(700);
+      const mark = admin.msgs.length;
+      admin.send({ t: 'adminUsers' });
+      const l = await admin.waitFor(m => m.t === 'adminUsers' && admin.msgs.indexOf(m) >= mark, 7000, 'zombie watch list');
+      const row = l.users.find(u => u.username === zombieUser);
+      if (row && !row.inGame) reaped = true;
+    }
+    check('a paused solo game abandoned past the reap window stops showing IN GAME', reaped);
+    zombie.close();
     host.close(); guest.close(); host2.close(); guest2.close(); late.close(); admin.close(); hostFresh.close();
   } catch (e) {
     check('run completed (' + e.message + ')', false, serverLog.slice(-300));

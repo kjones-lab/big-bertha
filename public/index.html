@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v31-fansuit -->
+<!-- bertha-client: select-laydown-v32-fansuit-deluser -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -861,9 +861,10 @@ function refreshAdminBtn() {
 $('btnAdminUsers').onclick = () => send({ t: 'adminUsers' });
 $('btnCloseAdmin').onclick = () => $('ovlAdmin').classList.remove('on');
 function renderAdminUsers(m) {
+  window._adminUsers = m.users;
   let html = '<p><b>' + m.total + '</b> registered account' + (m.total === 1 ? '' : 's') + '.</p>';
   html += '<table class="scores"><tr><th>Screen name</th><th>Username</th><th class="n">Rank</th><th></th></tr>' +
-    m.users.map(u => '<tr><td>' + esc(u.screenName) + (u.inGame ? ' <span class="badge" style="background:#1d7a3a;color:#fff;">🎮 IN GAME</span>' : '') + '</td><td>' + esc(u.username) + '</td><td class="n">' + u.rank + '</td><td class="n"><button class="btn small" onclick="adminSetRank(\'' + esc(u.username) + '\', ' + u.rank + ')">Set rank</button></td></tr>').join('') + '</table>';
+    m.users.map(u => '<tr><td>' + esc(u.screenName) + (u.inGame ? ' <span class="badge" style="background:#1d7a3a;color:#fff;">🎮 IN GAME</span>' : '') + '</td><td>' + esc(u.username) + '</td><td class="n">' + u.rank + '</td><td class="n"><button class="btn small" onclick="adminSetRank(\'' + esc(u.username) + '\', ' + u.rank + ')">Set rank</button> <button class="btn small danger" onclick="adminDeleteUser(\'' + esc(u.username) + '\')">Delete</button></td></tr>').join('') + '</table>';
   $('adminBody').innerHTML = html;
   $('ovlAdmin').classList.add('on');
 }
@@ -873,6 +874,12 @@ window.adminSetRank = (username, current) => {
   const rank = Number(v);
   if (!Number.isInteger(rank) || rank < 0 || rank > 100) { alert('Rank must be a whole number from 0 to 100.'); return; }
   send({ t: 'adminSetRank', username, rank });
+};
+window.adminDeleteUser = (username) => {
+  const u = (window._adminUsers || []).find(x => x.username === username);
+  const label = u ? u.screenName + ' (' + username + ')' : username;
+  if (!confirm('Delete account ' + label + '?\n\nTheir records, rank, and any saved game are permanently deleted. This cannot be undone.')) return;
+  send({ t: 'adminDeleteUser', username });
 };
 $('btnRecordsBack').onclick = () => show('scr-menu');
 $('tabSingle').onclick = () => { recordsMode = 'single'; renderRecords(); };

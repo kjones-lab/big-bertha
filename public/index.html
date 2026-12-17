@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v30-privacy -->
+<!-- bertha-client: select-laydown-v31-fansuit -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -101,7 +101,7 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 .lockbadge{position:absolute; top:-7px; right:-7px; background:var(--red); color:#fff; font-size:10px; font-weight:800; border-radius:999px; padding:2px 6px; box-shadow:0 2px 4px rgba(0,0,0,.5); z-index:3;}
 .movetag{position:absolute; bottom:2px; right:2px; background:#241708; color:var(--gold); font-size:9px; font-weight:800; padding:1px 5px; border-radius:99px; white-space:nowrap; z-index:4; box-shadow:0 1px 3px rgba(0,0,0,.5);}
 .mini{width:34px; height:48px; border-radius:5px;}
-.mini .tl{font-size:10px;} .mini .tl .su{font-size:8px;} .mini .pip{font-size:17px;} .mini .br{display:none;}
+.mini .tl{font-size:10px;} .mini .tl .su{font-size:8px;} .mini .pip{font-size:14px;} .mini .br{display:none;}
 /* mini joker: jester + JOKER on ONE line at a size that fits the 34px card.
    The vertical .word is hidden at mini size — at full size it runs ~65px
    tall, which overflowed the 48px mini card and collided with the
@@ -220,8 +220,17 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 #boardwrap .card .tl .su{font-size:11px;}
 #boardwrap.bd-snug .card .tl, #boardwrap.bd-compact .card .tl{font-size:11px; top:1px; left:3px;}
 #boardwrap.bd-snug .card .tl .su, #boardwrap.bd-compact .card .tl .su{font-size:9px;}
-#boardwrap .card .pip{font-size:24px;}
-#boardwrap.bd-snug .card .pip, #boardwrap.bd-compact .card .pip{font-size:16px;}
+#boardwrap .card .pip{font-size:19px;}
+#boardwrap.bd-snug .card .pip, #boardwrap.bd-compact .card .pip{font-size:13px;}
+/* fan rule (Kyle, 2026-12-16): a card covered by the next card in a
+   pile fan shows only its corner index — with both suits drawn, the
+   center pip merges with the corner suit into a double glyph that
+   reads as the wrong suit (a spade starts looking like a club). The
+   pile's top card keeps both suits; its center pip is shrunk (the two
+   rules above: 24->19 std, 16->13 snug/compact) so it stays centered
+   yet clears the corner index. Same rule for the plays-modal fans. */
+#boardwrap .pile .card:not(:last-child) .pip{display:none;}
+.playfan .card:not(:last-child) .pip{display:none;}
 #boardwrap .card .br{font-size:13px; bottom:2px; right:4px;}
 #boardwrap.bd-snug .card .br, #boardwrap.bd-compact .card .br{font-size:10px; bottom:1px; right:3px;}
 #boardwrap .card.joker{border-width:1px; box-shadow:0 0 0 1px rgba(255,215,0,.65), 0 0 9px 2px rgba(255,200,40,.7), 0 2px 4px rgba(0,0,0,.45);}

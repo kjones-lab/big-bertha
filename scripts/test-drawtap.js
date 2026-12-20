@@ -93,12 +93,13 @@ function extract(begin, end) {
     bbFanPitch(6, 54, 310, 24) === 24 && bbFanPitch(10, 54, 310, 24) === 24);
   check('fan: degenerate inputs fall back to the target (no piles, one card, no width)',
     bbFanRowPitch([], 40, 352, 16, 6) === 16 && bbFanPitch(1, 40, 352, 16) === 16 && bbFanPitch(6, 40, 0, 16) === 16);
-  check('fan: a locked joker\'s full-width restart step is budgeted into the row pitch',
-    near(bbFanRowPitch([10, 10, 10], 28, 300, 16, 6, [1, 0, 0]), 176 / 26) &&
-    bbFanRowPitch([5], 40, 352, 16, 0, [1]) === 16,
-    String(bbFanRowPitch([10, 10, 10], 28, 300, 16, 6, [1, 0, 0])));
-  check('fan: fanRow gives the card after a locked joker a full-width step (marginLeft 0)',
-    html.includes("kids[i - 1].classList.contains('lockedj') ? 0 : pitch - cardW"));
+  check('fan: a locked joker costs the row nothing extra (no restart step is budgeted, 2026-12-20)',
+    near(bbFanRowPitch([10, 10, 10], 28, 300, 16, 6), 204 / 27) &&
+    bbFanRowPitch([5], 40, 352, 16, 0) === 16,
+    String(bbFanRowPitch([10, 10, 10], 28, 300, 16, 6)));
+  check('fan: fanRow steps every card at the solved pitch — no locked-joker restart',
+    html.includes("kids[i].style.marginLeft = (pitch - cardW) + 'px';") &&
+    !html.includes("classList.contains('lockedj')"));
   check('fan: renderGame fans the board and staggers adjacent-joker badges',
     html.includes('fanBoardIn(board);') && html.includes("board.querySelectorAll('.pile').forEach(pileEl => bbStaggerTags(pileEl, 2, 14));"));
   check('fan: the viewer fans per pile row and staggers its badges too',
@@ -135,8 +136,8 @@ check('pile-picker fan (.playfan) is untouched by the fan restoration',
 check('rulebook describes the tap (shared with the tutorial RULE BOOK)',
   html.includes("tap the deck, or tap the live discard to take it when it's offered") &&
   html.includes('may tap the flip card to take it, or tap the deck to draw instead'));
-check('client marker bumped', html.includes('bertha-client: select-laydown-v30-privacy'));
-check('service-worker cache bumped to bertha-shell-v31', sw.includes("const CACHE = 'bertha-shell-v31';"));
+check('client marker bumped', html.includes('bertha-client: select-laydown-v33-frozenjoker'));
+check('service-worker cache bumped to bertha-shell-v34', sw.includes("const CACHE = 'bertha-shell-v34';"));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL CHECKS PASSED');
 process.exit(failures ? 1 : 0);

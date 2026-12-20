@@ -47,13 +47,13 @@ check('board-mini badge override keeps it at the bottom-right of its card',
   /#boardwrap \.movetag\{font-size:9px; bottom:2px; right:2px;/.test(html));
 check('viewer badge is sized up for the 54x76 cards',
   /#boardBigBody \.movetag\{font-size:11px;/.test(html));
-check('locked badge keeps the v20 placement (overhang at the card top-right); the fan restarts after a locked card instead of moving the badge',
-  /#boardwrap \.lockbadge\{font-size:8px; padding:1px 4px; top:-5px; right:-5px;/.test(html) &&
-  !html.includes('.card.lockedj .lockbadge'));
+check('locked joker renders frozen: greyed via filter, upright, no lock badge (Kyle, 2026-12-20)',
+  html.includes('.card.lockedf{filter:grayscale(.65) brightness(.84);}') &&
+  !html.includes('lockbadge') && !html.includes('lockedj'));
 check('the view payload already carried moves (no server change needed)',
   serverSrc.includes('moves: e.moves, locked: e.moves >= 3'));
-check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v30-privacy'));
-check('service-worker cache bumped to bertha-shell-v31', sw.includes("const CACHE = 'bertha-shell-v31';"));
+check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v33-frozenjoker'));
+check('service-worker cache bumped to bertha-shell-v34', sw.includes("const CACHE = 'bertha-shell-v34';"));
 
 /* ---------- DOM / geometry ---------- */
 const PUB = path.join(ROOT, 'public');
@@ -89,7 +89,7 @@ const FIXTURE = `
     const tag = card.querySelector('.movetag');
     return {
       pileType: pileEl ? (pileEl.classList.contains('run') ? 'run' : 'set') : '?',
-      locked: card.classList.contains('lockedj'),
+      locked: card.classList.contains('lockedf'),
       lockBadge: !!card.querySelector('.lockbadge'),
       tag: tag ? tag.textContent : null,
       tagFont: tag ? getComputedStyle(tag).fontSize : null,
@@ -126,8 +126,8 @@ const FIXTURE = `
     check('board: run jokers at moves 0/1/2 render "0/3", "1/3", "2/3"',
       JSON.stringify(runTags) === JSON.stringify(['0/3', '1/3', '2/3']), JSON.stringify(board));
     const lockedJ = board.find(j => j.pileType === 'run' && j.locked);
-    check('board: the moves=3 run joker renders locked (upside down + lock badge) with NO "3/3" badge',
-      !!lockedJ && lockedJ.lockBadge && lockedJ.tag === null, JSON.stringify(lockedJ));
+    check('board: the moves=3 run joker renders locked (frozen, no lock badge) with NO "3/3" badge',
+      !!lockedJ && !lockedJ.lockBadge && lockedJ.tag === null, JSON.stringify(lockedJ));
     const setJs = board.filter(j => j.pileType === 'set');
     check('board: set jokers never get a badge (moves 0 and 2 staged)',
       setJs.length === 2 && setJs.every(j => j.tag === null), JSON.stringify(setJs));
@@ -141,8 +141,8 @@ const FIXTURE = `
     check('viewer: run jokers show the same "0/3", "1/3", "2/3" badges',
       JSON.stringify(bigRunTags) === JSON.stringify(['0/3', '1/3', '2/3']), JSON.stringify(big));
     const bigLocked = big.find(j => j.pileType === 'run' && j.locked);
-    check('viewer: locked run joker keeps the lock treatment alone',
-      !!bigLocked && bigLocked.lockBadge && bigLocked.tag === null);
+    check('viewer: locked run joker keeps the frozen treatment alone',
+      !!bigLocked && !bigLocked.lockBadge && bigLocked.tag === null);
     check('viewer: set jokers have no badge there either',
       big.filter(j => j.pileType === 'set').every(j => j.tag === null));
     const bigTag = big.find(j => j.tag === '1/3');

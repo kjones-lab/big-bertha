@@ -232,15 +232,23 @@ const disjoint = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <=
       round: 7, piles: [{ owner: 0, type: 'run', entries: [window.__E(5, 's'), window.__JE(6, 3, true), window.__E(7, 's'), window.__E(8, 's')] }],
     })));
     const lock = await page.evaluate(() => {
-      const card = document.querySelector('#board .card.lockedj');
+      const card = document.querySelector('#board .card.lockedf');
       if (!card) return null;
-      const badge = card.querySelector('.lockbadge');
-      const r = badge.getBoundingClientRect();
-      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      return { upsideDown: card.classList.contains('lockedj'), hasBadge: !!badge, hitSelf: hit === badge, hasTag: !!card.querySelector('.movetag') };
+      const cs = getComputedStyle(card);
+      const next = card.nextElementSibling, prev = card.previousElementSibling;
+      return {
+        frozen: card.classList.contains('lockedf'),
+        transform: cs.transform, filter: cs.filter,
+        hasBadge: !!card.querySelector('.lockbadge'),
+        hasTag: !!card.querySelector('.movetag'),
+        step: next ? next.offsetLeft - card.offsetLeft : null,
+        prevStep: prev ? card.offsetLeft - prev.offsetLeft : null,
+      };
     });
-    check('locked joker: upside-down card + red lock badge, badge topmost in the fan, no move badge',
-      !!lock && lock.upsideDown && lock.hasBadge && lock.hitSelf && !lock.hasTag, JSON.stringify(lock));
+    check('locked joker: upright + greyed (frozen), no badge, no move tag, fan steps straight through it',
+      !!lock && lock.frozen && (lock.transform === 'none' || lock.transform === '') && /grayscale/.test(lock.filter) &&
+      !lock.hasBadge && !lock.hasTag && lock.step !== null && lock.step === lock.prevStep,
+      JSON.stringify(lock));
 
     /* ----- re-render stability ----- */
     await page.evaluate(() => window.__setState(window.__baseGame({

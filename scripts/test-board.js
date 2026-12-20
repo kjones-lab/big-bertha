@@ -146,7 +146,7 @@ check('fan rule: covered cards hide the center pip (board + plays fans)',
 
 /* ============ Item 5 leftovers ============ */
 check('no selection-count row remains anywhere', !html.includes('id="selcount"') && !html.includes('selcountTxt') && !html.includes('btnClearSel'));
-check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v32-fansuit-deluser'));
+check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v33-frozenjoker'));
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL CHECKS PASSED');
 process.exit(failures ? 1 : 0);

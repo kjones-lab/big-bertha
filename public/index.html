@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v32-fansuit-deluser -->
+<!-- bertha-client: select-laydown-v33-frozenjoker -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -97,8 +97,7 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
    greyed and dimmed (midrow pile only — never the readout or hand) */
 .card.deadcard{filter:grayscale(.9) brightness(.75); opacity:.72;}
 .selbadge{position:absolute; top:-7px; left:-7px; width:20px; height:20px; border-radius:50%; background:#00e0ff; color:#05303c; font-size:14px; font-weight:900; line-height:20px; text-align:center; border:2px solid #eafcff; box-shadow:0 2px 5px rgba(0,0,0,.55); z-index:5; pointer-events:none;}
-.card.lockedj{transform:rotate(180deg);}
-.lockbadge{position:absolute; top:-7px; right:-7px; background:var(--red); color:#fff; font-size:10px; font-weight:800; border-radius:999px; padding:2px 6px; box-shadow:0 2px 4px rgba(0,0,0,.5); z-index:3;}
+.card.lockedf{filter:grayscale(.65) brightness(.84);}
 .movetag{position:absolute; bottom:2px; right:2px; background:#241708; color:var(--gold); font-size:9px; font-weight:800; padding:1px 5px; border-radius:99px; white-space:nowrap; z-index:4; box-shadow:0 1px 3px rgba(0,0,0,.5);}
 .mini{width:34px; height:48px; border-radius:5px;}
 .mini .tl{font-size:10px;} .mini .tl .su{font-size:8px;} .mini .pip{font-size:14px;} .mini .br{display:none;}
@@ -240,7 +239,6 @@ h1.title{font-family:Georgia,'Times New Roman',serif; font-size:52px; letter-spa
 #boardwrap.bd-snug .card.joker .jk div:nth-child(2), #boardwrap.bd-compact .card.joker .jk div:nth-child(2){font-size:7px !important;}
 #boardwrap .card.joker .jk .word{font-size:9px; right:1px; top:3px; letter-spacing:1px;}
 #boardwrap.bd-snug .card.joker .jk .word, #boardwrap.bd-compact .card.joker .jk .word{display:none;}
-#boardwrap .lockbadge{font-size:8px; padding:1px 4px; top:-5px; right:-5px;}
 #boardwrap .movetag{font-size:9px; bottom:2px; right:2px; padding:1px 4px;}
 /* density steps: tighter rows as more owners go down. A snug row is
    a compact label + one 40px pile; a compact row is exactly one 40px
@@ -956,8 +954,9 @@ function cardEl(c, opts = {}) {
     d.appendChild(sb);
   }
   if (opts.locked) {
-    d.classList.add('lockedj');
-    const b = document.createElement('div'); b.className = 'lockbadge'; b.textContent = '🔒 LOCKED'; d.appendChild(b);
+    // locked joker (Kyle, 2026-12-20): upright and frozen — greyed out,
+    // no badge, no flip — so it sits in the fan like any other card
+    d.classList.add('lockedf');
   }
   if (opts.moves) { const t = document.createElement('div'); t.className = 'movetag'; t.textContent = opts.moves; d.appendChild(t); }
   d.dataset.cid = c.id;
@@ -1076,13 +1075,11 @@ function sizeBoard(g) {
    board's top edge and its owner-count height are completely
    unaffected. The pile-picker rows (.playfan) are NOT fanned by
    this — their captions identify the piles.
-   A LOCKED joker (upside down, red lock badge overhanging its top-
-   right) restarts the fan: the card after it steps a FULL card width
-   instead of one pitch, so the locked card — badge included — is
-   never covered, and the next card's corner survives too. fanRow
-   counts each pile's non-final locked cards and bbFanRowPitch
-   budgets their full-width steps into the row before solving the
-   pitch, so the row still always fits.
+   A LOCKED joker changes nothing here (Kyle, 2026-12-20): it renders
+   upright and greyed out (.lockedf) with no badge, and the fan steps
+   straight through it at the normal pitch. The old full-width restart
+   step — which stranded the flipped card a full card-width away from
+   its pile and charged the whole row for the space — is gone.
    bbStaggerTags solves the fan's one badge collision: a run joker's
    move badge paints above the fan at its card's bottom-right
    (z-index), but when two jokers are ADJACENT their badges are only
@@ -1091,21 +1088,17 @@ function sizeBoard(g) {
    pile, walking the pile right-to-left so the LAST badge keeps the
    base band and each earlier badge steps up: each badge takes the
    lowest band whose previous (rightward) badge is at least a
-   badge-width away horizontally, so adjacent (and
-   locked-spacer-separated) jokers all stay fully readable.
+   badge-width away horizontally, so adjacent jokers all stay
+   fully readable.
    Extracted by scripts/test-drawtap.js (pitch units) and asserted
    geometrically by scripts/geometry-fans.js */
-function bbFanRowPitch(counts, cardW, availW, maxPitch, gap, locks) {
+function bbFanRowPitch(counts, cardW, availW, maxPitch, gap) {
   const k = counts.length;
   if (!k || !(availW > cardW)) return maxPitch;
-  let spread = 0, fullSteps = 0;
-  counts.forEach((n, i) => {
-    const L = Math.min((locks && locks[i]) || 0, Math.max(0, n - 1));
-    spread += Math.max(0, n - 1) - L;
-    fullSteps += L;
-  });
+  let spread = 0;
+  counts.forEach(n => { spread += Math.max(0, n - 1); });
   if (!spread) return maxPitch;
-  const raw = (availW - gap * (k - 1) - cardW * k - cardW * fullSteps) / spread;
+  const raw = (availW - gap * (k - 1) - cardW * k) / spread;
   if (raw >= 9) return Math.min(maxPitch, raw);
   return Math.max(5, raw); // absurdly dense row: fitting beats the 9px floor
 }
@@ -1120,11 +1113,10 @@ function fanRow(row) {
   const cardW = (firstCard && firstCard.offsetWidth) || (inViewer ? 54 : 40);
   const availW = row.clientWidth;
   if (!(availW > cardW)) return; // hidden / pre-layout: the CSS pitch stands
-  const locks = piles.map(p => [...p.children].filter((c, i, arr) => i < arr.length - 1 && c.classList.contains('lockedj')).length);
-  const pitch = bbFanRowPitch(piles.map(p => p.children.length), cardW, availW, inViewer ? 24 : 16, inViewer ? 10 : 6, locks);
+  const pitch = bbFanRowPitch(piles.map(p => p.children.length), cardW, availW, inViewer ? 24 : 16, inViewer ? 10 : 6);
   piles.forEach(pile => {
     const kids = pile.children;
-    for (let i = 1; i < kids.length; i++) kids[i].style.marginLeft = (kids[i - 1].classList.contains('lockedj') ? 0 : pitch - cardW) + 'px';
+    for (let i = 1; i < kids.length; i++) kids[i].style.marginLeft = (pitch - cardW) + 'px';
   });
 }
 function fanBoardIn(root) { if (root) root.querySelectorAll('.piles').forEach(fanRow); }
@@ -2186,7 +2178,7 @@ function openRules() {
   <p>A joker in a <b>set</b> stands for that rank and never moves.</p>
   <p>A joker in a <b>run</b> stands for the card in its slot. It can only move when a player replaces it with the natural card it represents.</p>
   <p>The replacing player chooses its new legal spot in that same run — either end is allowed — and the replacement counts as 1 of their 3 pile plays.</p>
-  <p>Each joker can move only <b>3 times per round</b>, total, across all players. On the 3rd move it locks forever as that card — shown upside down with a red lock.</p>
+  <p>Each joker can move only <b>3 times per round</b>, total, across all players. On the 3rd move it locks forever as that card — shown greyed out on the board.</p>
   <h3>8. Going Out &amp; Scoring</h3>
   <p>The round ends the moment a player plays or discards their last card. That player scores <b>0</b> for the round.</p>
   <p>The round also ends when the deck runs out — right after the player who drew the last card finishes their turn and discards. Then nobody scores 0 — every hand counts as it stands.</p>

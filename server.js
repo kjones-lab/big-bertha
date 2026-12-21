@@ -1207,19 +1207,32 @@ function cardUsefulness(game, seatIdx, card) {
   if (prox.length && prox.some(pc => runPlanLiveForPair(game, hand2, card, pc, acc))) u = Math.max(u, 0.7);
   return u;
 }
+/* Desperation (Kyle, 2026-12-20): bots used to play the same safe game
+   no matter the standings. Now the further a bot sits behind the score
+   leader, the more it gambles — and the same points gap counts more in
+   later rounds, when there is less time left to claw it back. 0 = tied
+   for the lead (the old safe game); 1 = maximum gamble. Points are bad,
+   so "behind" means a HIGHER total than the leader's. */
+function botDesperation(game, seatIdx) {
+  const totals = game.seats.map(x => x.total);
+  const gap = totals[seatIdx] - Math.min(...totals);
+  if (gap <= 0) return 0;
+  return Math.min(1, gap * (1 + 0.15 * (game.round - 1)) / 60);
+}
 function assessClaim(game, seatIdx, card, kind) {
   const s = game.seats[seatIdx];
   if (!card) return false;
   if (kind === 'knock' && s.down) return false; // down AI never knocks
+  const d = botDesperation(game, seatIdx);
   const u = cardUsefulness(game, seatIdx, card);
   // a fat hand is a liability: a not-down player who keeps hoarding can never
   // shed down to the contract. Only a laydown-completing card justifies a knock then.
-  if (kind === 'knock' && s.hand.length >= 13 && u < 3) return false;
+  if (kind === 'knock' && s.hand.length >= 13 && u < 3 && !(d >= 0.6 && u >= 1.1)) return false;
   const others = game.seats.filter((x, i) => i !== seatIdx);
   const minOther = Math.min(...others.map(x => x.hand.length));
   const endRisk = minOther <= 2 ? 1.0 : minOther <= 4 ? 0.6 : 0.3;
   const cost = cardPoints(card) + (kind === 'knock' ? 9 : 0);
-  const exposure = cost * endRisk * (handPoints(s.hand) > 60 ? 1.3 : 1) / 10;
+  const exposure = cost * endRisk * (handPoints(s.hand) > 60 ? 1.3 : 1) / 10 * (1 - 0.6 * d); // desperation shrugs off the stuck-with-it cost
   // denial: who would get the card free?
   let freeSeat = -1;
   if (kind === 'knock' && game.window) freeSeat = game.window.nextSeat;
@@ -1243,7 +1256,11 @@ function assessClaim(game, seatIdx, card, kind) {
      when they are down, it plays on a board pile (botGiftTo's test
      against their own piles included via the board-wide check). When
      in doubt, refuse: the bot keeps its 9-point penalty card and its
-     points. Free takes (mine / draw / flip) are not gated here. */
+     points. Free takes (mine / draw / flip) are not gated here.
+     Desperation waiver (Kyle, 2026-12-20): at d >= 0.5 the deny-strong
+     requirement drops when the card feeds a live plan (u >= 0.7 — the
+     plan-liveness accounting has already zeroed dead plans), because a
+     bot that far behind has to gamble to get down. */
   if (kind === 'knock' && u < 3 && cardPoints(card) >= 10) {
     let denyStrong = false;
     if (freeSeat >= 0 && freeSeat !== seatIdx) {
@@ -1256,12 +1273,13 @@ function assessClaim(game, seatIdx, card, kind) {
         else denyStrong = interestOf(game, freeSeat).some(it => !it.joker && (it.rank === card.rank || (it.suit === card.suit && Math.abs(it.rank - card.rank) <= 2)));
       }
     }
-    if (!denyStrong) return false;
+    if (!denyStrong && !(d >= 0.5 && u >= 0.7)) return false;
   }
   const burden = Math.max(0, s.hand.length - 11) * 0.35; // every extra card is dead weight
   let score = u * 2 + denial - exposure - burden + R(-0.4, 0.4);
+  if ((kind === 'knock' || kind === 'flip') && !s.down && u >= 1.1) score += 0.5; // needs to get down: a contract-building card is worth the gamble (Kyle, 2026-12-20)
   if (kind === 'knock' && game.round >= 5 && cardPoints(card) <= 4 && s.hand.length <= 12) score += 0.7; // cheap penalty-card gamble late
-  const threshold = kind === 'knock' ? 2.1 : kind === 'flip' ? 0.9 : 0.5;
+  const threshold = kind === 'knock' ? 1.6 - 0.8 * d : kind === 'flip' ? 0.9 : 0.5; // bots knock far more than they used to (was 2.1); desperation lowers the bar further
   return score > threshold;
 }
 function chooseBotGrouping(game, seatIdx) {
@@ -1554,7 +1572,8 @@ function chooseBotDiscard(game, seatIdx) {
   if (s.down) return chooseDownBotDiscard(game, seatIdx, pool);
   const acc = accountedNaturals(game, s.hand);
   const pressure = botRoundPressure(game, seatIdx);
-  const specScale = 1 - pressure; // speculative keeps fade as round-end pressure rises (Fix 2)
+  const d = botDesperation(game, seatIdx);
+  const specScale = (1 - pressure) * (1 - 0.5 * d); // speculative keeps fade as round-end pressure rises (Fix 2) — and as desperation rises: a bot well behind stops protecting plans that aren't working and sheds points instead (Kyle, 2026-12-20)
   const grouping = chooseBotGrouping(game, seatIdx);
   const groupingIds = new Set();
   if (grouping) grouping.forEach(g => g.cards.forEach(c => groupingIds.add(c.id)));
@@ -1586,6 +1605,7 @@ function chooseBotDiscard(game, seatIdx) {
       if (leftSeat.down) { const piles = boardPiles(game); if (piles.some(p => pilePlaysFor(card, pileView(p)).length)) gift += 4; }
       if (leftInterest.some(it => !it.joker && (it.rank === card.rank || (it.suit === card.suit && Math.abs(it.rank - card.rank) <= 2)))) gift += 3;
     }
+    gift *= (1 - 0.5 * d); // desperation: a bot well behind stops playing scared of the left player
     const score = keep + gift - cardPoints(card) / 8 - cardPoints(card) * pressure * SHED_PRESSURE_W;
     if (score < bestScore) { bestScore = score; best = card; }
   }

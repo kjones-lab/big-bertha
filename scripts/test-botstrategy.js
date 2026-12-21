@@ -34,9 +34,9 @@ const e = serverSrc.indexOf('function botTakeTurn');
 if (b < 0 || e < 0 || e <= b) { console.error('FAIL: extraction markers not found'); process.exit(1); }
 const storeStub = { accounts: {} };
 const api = new Function('crypto', 'store', 'saveStore', 'broadcastRoom', 'send',
-  serverSrc.slice(b, e) + '\nreturn { chooseBotDiscard, assessClaim, cardUsefulness, accountedNaturals, setPlanLive, runWindowLive, botRoundPressure, threatPressure, chooseDownBotDiscard, botDiscardLegal, botJokerUsable, botGiftTo };')(
+  serverSrc.slice(b, e) + '\nreturn { chooseBotDiscard, assessClaim, botDesperation, cardUsefulness, accountedNaturals, setPlanLive, runWindowLive, botRoundPressure, threatPressure, chooseDownBotDiscard, botDiscardLegal, botJokerUsable, botGiftTo };')(
   require('crypto'), storeStub, () => {}, () => {}, () => {});
-const { chooseBotDiscard, assessClaim, cardUsefulness, accountedNaturals, setPlanLive, botRoundPressure, threatPressure, botDiscardLegal, botJokerUsable, botGiftTo } = api;
+const { chooseBotDiscard, assessClaim, botDesperation, cardUsefulness, accountedNaturals, setPlanLive, botRoundPressure, threatPressure, botDiscardLegal, botJokerUsable, botGiftTo } = api;
 
 /* ---- fixtures ---- */
 const C = (id, rank, suit) => ({ id, rank, suit, joker: false });
@@ -114,7 +114,10 @@ function runPile(id, suit, lo, len) {
   check('(b) dead Queens: the penalty knock is refused', assessClaim(gDead, 0, qd, 'knock') === false);
   const gLive = knockGame([], [C(1, 12, 'c'), C(2, 3, 'c'), C(3, 8, 's'), C(4, 13, 'h')]);
   check('(b) live Queens: pair value is back (u = 1.1)', Math.abs(cardUsefulness(gLive, 0, qd) - 1.1) < 1e-9, 'u=' + cardUsefulness(gLive, 0, qd));
-  check('(b) live Queens: Fix 3 still refuses a speculative 10-point penalty knock', assessClaim(gLive, 0, qd, 'knock') === false);
+  check('(b) live Queens: a bot 40 behind gambles on the speculative 10-point knock (desperation waiver, 2026-12-20)', assessClaim(gLive, 0, qd, 'knock') === true);
+  const gTied = knockGame([], [C(1, 12, 'c'), C(2, 3, 'c'), C(3, 8, 's'), C(4, 13, 'h')]);
+  gTied.seats.forEach(s => { s.total = 0; }); // tied for the lead: no desperation
+  check('(b) live Queens, tied for the lead: Fix 3 still refuses a speculative 10-point penalty knock', assessClaim(gTied, 0, qd, 'knock') === false);
   const gDone = knockGame([], [C(1, 12, 'c'), C(2, 12, 's'), C(3, 13, 'c'), C(4, 13, 's'), C(5, 13, 'h'), C(6, 3, 'd'), C(7, 4, 'd')], 1);
   check('(b) Q♦ completes two sets (u = 3): the knock is taken', assessClaim(gDone, 0, qd, 'knock') === true);
   // denial exception: the free-taker leads AND has tracked interest in Queens
@@ -122,6 +125,30 @@ function runPile(id, suit, lo, len) {
   gDeny.seats.forEach((s, i) => { s.total = i === 3 ? 0 : 40; }); // now the free-taker (seat 3) is the leader
   gDeny.track.knockInterest[3] = [REC(12, 'h')];
   check('(b) denial: leader free-taker with tracked Queen interest -> speculative knock allowed', assessClaim(gDeny, 0, qd, 'knock') === true);
+}
+
+/* ============ (e) desperation: behind bots gamble and knock more (Kyle, 2026-12-20) ============ */
+{
+  const g0 = mkGame([C(1, 5, 'c')], 1);
+  check('(e) desperation is 0 for the leader / a tied bot', botDesperation(g0, 0) === 0);
+  const g30 = mkGame([C(1, 5, 'c')], 1); g30.seats[0].total = 30;
+  check('(e) 30 behind in round 1 -> d = 0.5', Math.abs(botDesperation(g30, 0) - 0.5) < 1e-9, 'd=' + botDesperation(g30, 0));
+  const g30L = mkGame([C(1, 5, 'c')], 7); g30L.seats[0].total = 30;
+  check('(e) the same 30 behind in round 7 counts far more (d = 0.95)', Math.abs(botDesperation(g30L, 0) - 0.95) < 1e-9, 'd=' + botDesperation(g30L, 0));
+  const g200 = mkGame([C(1, 5, 'c')], 3); g200.seats[0].total = 200;
+  check('(e) desperation caps at 1', botDesperation(g200, 0) === 1);
+  // baseline knock appetite: a live pair-maker gets knocked for even when tied
+  const sixD = C(9, 6, 'd');
+  const gPair = mkGame([C(1, 6, 'c'), C(2, 3, 'c'), C(3, 8, 's'), C(4, 13, 'h')], 2, { window: { card: sixD, discarder: 2, nextSeat: 3, knocks: new Map(), resolved: false } });
+  check('(e) tied bot knocks for a live pair-maker (the old bar refused this)', assessClaim(gPair, 0, sixD, 'knock') === true);
+  // discard differential: a tied bot protects its Ace pair; a bot 100 behind sheds one
+  const gSafe = mkGame([C(1, 1, 's'), C(2, 1, 'h'), C(3, 3, 'd')], 2);
+  const safePick = chooseBotDiscard(gSafe, 0);
+  check('(e) tied bot sheds the loose 3♦ and protects the Ace pair', !!safePick && safePick.id === 3, 'picked id=' + (safePick && safePick.id));
+  const gDes = mkGame([C(1, 1, 's'), C(2, 1, 'h'), C(3, 3, 'd')], 2);
+  gDes.seats[0].total = 100;
+  const desPick = chooseBotDiscard(gDes, 0);
+  check('(e) a bot 100 behind breaks the pair and sheds an Ace', !!desPick && desPick.id === 1, 'picked id=' + (desPick && desPick.id));
 }
 
 /* ============ (c) dead run plan sheds the high spade; live control keeps it ============ */

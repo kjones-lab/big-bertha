@@ -1030,6 +1030,25 @@ function allPlaysFor(game, seatIdx) {
   }
   return plays;
 }
+/* Point value of a pile play for a bot: shedding the played card is
+   worth its points. A run-replace is worth its card's points like any
+   other play — the freed joker never enters the replacer's hand, it is
+   re-homed inside the same pile at an end slot (see applyPilePlay), so
+   the replace is a clean shed that also grows the run by one. */
+function botPlayValue(game, seatIdx, play) {
+  const s = game.seats[seatIdx];
+  const card = s.hand.find(c => c.id === play.cardId);
+  if (!card) return -1e9;
+  return cardPoints(card);
+}
+/* The bot's pile plays, best first, with money-losing plays removed. */
+function rankBotPlays(game, seatIdx) {
+  return allPlaysFor(game, seatIdx)
+    .map(p => ({ play: p, value: botPlayValue(game, seatIdx, p) }))
+    .filter(x => x.value > 0)
+    .sort((a, b) => b.value - a.value)
+    .map(x => x.play);
+}
 function pileView(pile) {
   // adapter so pilePlaysFor can read entries uniformly
   return { type: pile.type, rank: pile.rank, suit: pile.suit, entries: pile.entries.map(e => ({ id: e.card.id, as: e.as, moves: e.moves, joker: e.card.joker })) };
@@ -1276,7 +1295,7 @@ function assessClaim(game, seatIdx, card, kind) {
     if (!denyStrong && !(d >= 0.5 && u >= 0.7)) return false;
   }
   const burden = Math.max(0, s.hand.length - 11) * 0.35; // every extra card is dead weight
-  let score = u * 2 + denial - exposure - burden + R(-0.4, 0.4);
+  let score = u * 2 + denial - exposure - burden; // no random wobble (intelligence pass, 2026-12-23): the bot plays its math, not a dice roll
   if ((kind === 'knock' || kind === 'flip') && !s.down && u >= 1.1) score += 0.5; // needs to get down: a contract-building card is worth the gamble (Kyle, 2026-12-20)
   if (kind === 'knock' && game.round >= 5 && cardPoints(card) <= 4 && s.hand.length <= 12) score += 0.7; // cheap penalty-card gamble late
   const threshold = kind === 'knock' ? 1.6 - 0.8 * d : kind === 'flip' ? 0.9 : 0.5; // bots knock far more than they used to (was 2.1); desperation lowers the bar further
@@ -1307,7 +1326,7 @@ function chooseBotGrouping(game, seatIdx) {
         if (left.some(c => !c.joker && c.suit === suit && (asVals.includes(c.rank - 1) || asVals.includes(c.rank + 1) || (c.rank === 1 && asVals.includes(13))))) score += 2;
       }
     }
-    score -= handPoints(left) / 20;
+    score -= handPoints(left) / 6; // what's left in hand is what you score — it outweighs almost everything (intelligence pass, 2026-12-23: was /20)
     if (score > bestScore) { bestScore = score; best = g; }
   }
   return best;
@@ -1604,6 +1623,14 @@ function chooseBotDiscard(game, seatIdx) {
     if (!card.joker) {
       if (leftSeat.down) { const piles = boardPiles(game); if (piles.some(p => pilePlaysFor(card, pileView(p)).length)) gift += 4; }
       if (leftInterest.some(it => !it.joker && (it.rank === card.rank || (it.suit === card.suit && Math.abs(it.rank - card.rank) <= 2)))) gift += 3;
+      // a smarter bot also minds the rest of the table (intelligence
+      // pass, 2026-12-23): any other opponent whose tracked interest
+      // matches could knock for this card — it costs them a penalty
+      // card, so it weighs less than the left player's free take
+      for (let oi = 0; oi < 4; oi++) {
+        if (oi === seatIdx || oi === (seatIdx + 1) % 4) continue;
+        if (interestOf(game, oi).some(it => !it.joker && (it.rank === card.rank || (it.suit === card.suit && Math.abs(it.rank - card.rank) <= 2)))) gift += 1.5;
+      }
     }
     gift *= (1 - 0.5 * d); // desperation: a bot well behind stops playing scared of the left player
     const score = keep + gift - cardPoints(card) / 8 - cardPoints(card) * pressure * SHED_PRESSURE_W;
@@ -1715,13 +1742,8 @@ function botPilePlays(game, seatIdx, done) {
   const s = game.seats[seatIdx];
   if (game.phase !== 'turn' || game.turn !== seatIdx) return;
   if (!seatBotControlled(s)) return; // reclaimed: pending bot steps stop
-  const plays = allPlaysFor(game, seatIdx);
+  const plays = rankBotPlays(game, seatIdx);
   if (!plays.length || done >= 3 || game.playsLeft <= 0) { botDiscardPhase(game, seatIdx); return; }
-  // prefer shedding high-point cards
-  plays.sort((a, b) => {
-    const ca = s.hand.find(c => c.id === a.cardId), cb = s.hand.find(c => c.id === b.cardId);
-    return cardPoints(cb) - cardPoints(ca);
-  });
   later(game, R(1100, 1900), () => {
     if (game.phase !== 'turn' || game.turn !== seatIdx) return;
     if (!seatBotControlled(s)) return;

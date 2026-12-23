@@ -39,7 +39,7 @@ const prelude = `
   function boardPiles(game) { const piles = []; game.seats.forEach((s, i) => (s.piles || []).forEach(p => piles.push({ ...p, owner: i }))); return piles; }
   function cardPoints(c) { if (c.joker) return 50; if (c.rank === 1) return 20; if (c.rank >= 11) return 10; return c.rank; }
 `;
-const fns = ['function pilePlaysFor', 'function pileView', 'function findPile', 'function applyPilePlay', 'function applyPilePlays', 'function allPlaysFor', 'function botPilePlays']
+const fns = ['function pilePlaysFor', 'function pileView', 'function findPile', 'function applyPilePlay', 'function applyPilePlays', 'function allPlaysFor', 'function botPlayValue', 'function rankBotPlays', 'function botPilePlays']
   .map(sig => fnBody(serverSrc, sig, sig)).join('\n');
 const api = new Function('discardPhaseCalls', prelude + fns + `
   return { applyPilePlay, applyPilePlays, allPlaysFor, botPilePlays, discardCalls: () => discardPhaseCalls };

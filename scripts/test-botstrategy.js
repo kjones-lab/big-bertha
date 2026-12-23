@@ -34,9 +34,9 @@ const e = serverSrc.indexOf('function botTakeTurn');
 if (b < 0 || e < 0 || e <= b) { console.error('FAIL: extraction markers not found'); process.exit(1); }
 const storeStub = { accounts: {} };
 const api = new Function('crypto', 'store', 'saveStore', 'broadcastRoom', 'send',
-  serverSrc.slice(b, e) + '\nreturn { chooseBotDiscard, assessClaim, botDesperation, cardUsefulness, accountedNaturals, setPlanLive, runWindowLive, botRoundPressure, threatPressure, chooseDownBotDiscard, botDiscardLegal, botJokerUsable, botGiftTo };')(
+  serverSrc.slice(b, e) + '\nreturn { chooseBotDiscard, assessClaim, botDesperation, rankBotPlays, botPlayValue, cardUsefulness, accountedNaturals, setPlanLive, runWindowLive, botRoundPressure, threatPressure, chooseDownBotDiscard, botDiscardLegal, botJokerUsable, botGiftTo };')(
   require('crypto'), storeStub, () => {}, () => {}, () => {});
-const { chooseBotDiscard, assessClaim, botDesperation, cardUsefulness, accountedNaturals, setPlanLive, botRoundPressure, threatPressure, botDiscardLegal, botJokerUsable, botGiftTo } = api;
+const { chooseBotDiscard, assessClaim, botDesperation, rankBotPlays, botPlayValue, cardUsefulness, accountedNaturals, setPlanLive, botRoundPressure, threatPressure, botDiscardLegal, botJokerUsable, botGiftTo } = api;
 
 /* ---- fixtures ---- */
 const C = (id, rank, suit) => ({ id, rank, suit, joker: false });
@@ -149,6 +149,33 @@ function runPile(id, suit, lo, len) {
   gDes.seats[0].total = 100;
   const desPick = chooseBotDiscard(gDes, 0);
   check('(e) a bot 100 behind breaks the pair and sheds an Ace', !!desPick && desPick.id === 1, 'picked id=' + (desPick && desPick.id));
+}
+
+/* ============ (f) pile-play intelligence: plays ranked by points shed (Kyle, 2026-12-23) ============ */
+{
+  const jokerRun = { id: 91, type: 'run', suit: 'h', entries: [
+    { card: C(50, 5, 'h'), as: 5, moves: 0 },
+    { card: JK(51), as: 6, moves: 1 },
+    { card: C(52, 7, 'h'), as: 7, moves: 0 },
+    { card: C(53, 8, 'h'), as: 8, moves: 0 },
+  ] };
+  // a run-replace is a clean shed: the freed joker is re-homed inside
+  // the same pile, never in the replacer's hand — so it ranks by the
+  // natural's points like any other play
+  const gRep = mkGame([C(1, 6, 'h'), C(2, 3, 'c')], 3);
+  gRep.seats[0].down = true;
+  gRep.seats[1].piles = [jokerRun];
+  const repPlays = rankBotPlays(gRep, 0);
+  check('(f) the run-replace is offered and valued at the natural\'s points (6)',
+    repPlays.some(p => p.kind === 'run-replace') && botPlayValue(gRep, 0, repPlays.find(p => p.kind === 'run-replace')) === 6,
+    JSON.stringify(repPlays));
+  // a joker already in hand is the most valuable play on the board
+  const gJ = mkGame([JK(1), C(2, 3, 'c')], 3);
+  gJ.seats[0].down = true;
+  gJ.seats[1].piles = [runPile(94, 'd', 9, 4)];
+  const jPlays = rankBotPlays(gJ, 0);
+  check('(f) a joker in hand ranks as the top play (50 points shed)',
+    jPlays.length > 0 && jPlays[0].cardId === 1 && botPlayValue(gJ, 0, jPlays[0]) === 50, JSON.stringify(jPlays));
 }
 
 /* ============ (c) dead run plan sheds the high spade; live control keeps it ============ */

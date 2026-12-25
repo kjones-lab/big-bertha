@@ -205,6 +205,24 @@ function runPile(id, suit, lo, len) {
     !!ctlPick && ctlPick.id === 1, 'picked id=' + (ctlPick && ctlPick.id));
 }
 
+/* ============ (h) LAY DOWN FIRST (Kyle, 2026-12-25) ============ */
+{
+  // Round 3 (two runs of 4). The bot holds one full run and three cards
+  // of the second, plus a heavy hand (86 points) while an opponent sits
+  // at 2 cards — maximum exposure math. A joker completes the laydown.
+  const handH = () => [C(1, 4, 'h'), C(2, 5, 'h'), C(3, 6, 'h'), C(4, 7, 'h'), C(5, 9, 's'), C(6, 10, 's'), C(7, 11, 's'), C(8, 1, 'c'), C(9, 13, 'd'), C(10, 3, 'c'), C(11, 2, 'd')];
+  const gH = mkGame(handH(), 3);
+  gH.seats[1].hand = filler(2);
+  check('(h) a joker that lays the bot down is TAKEN as the draw, despite 50-point exposure',
+    assessClaim(gH, 0, JK(90), 'draw') === true);
+  check('(h) the same joker is KNOCKED for, penalty card and all — laying down beats taking points',
+    assessClaim(gH, 0, JK(90), 'knock') === true);
+  check('(h) a natural card completing the run (Q♠) is taken too',
+    assessClaim(gH, 0, C(92, 12, 's'), 'draw') === true);
+  check('(h) control: a card that completes nothing (K♣) is still refused under the same exposure',
+    assessClaim(gH, 0, C(91, 13, 'c'), 'draw') === false);
+}
+
 /* ============ (c) dead run plan sheds the high spade; live control keeps it ============ */
 {
   const hand = () => [C(1, 9, 's'), C(2, 10, 's'), C(3, 4, 'h'), C(4, 5, 'h'), C(5, 8, 'c')];

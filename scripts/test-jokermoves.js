@@ -52,8 +52,8 @@ check('locked joker renders frozen: greyed via filter, upright, no lock badge (K
   !html.includes('lockbadge') && !html.includes('lockedj'));
 check('the view payload already carried moves (no server change needed)',
   serverSrc.includes('moves: e.moves, locked: e.moves >= 3'));
-check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v36-interestfix'));
-check('service-worker cache bumped to bertha-shell-v37', sw.includes("const CACHE = 'bertha-shell-v37';"));
+check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v37-laydownfirst'));
+check('service-worker cache bumped to bertha-shell-v38', sw.includes("const CACHE = 'bertha-shell-v38';"));
 
 /* ---------- DOM / geometry ---------- */
 const PUB = path.join(ROOT, 'public');

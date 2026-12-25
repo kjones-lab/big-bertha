@@ -1256,6 +1256,16 @@ function assessClaim(game, seatIdx, card, kind) {
   if (kind === 'knock' && s.down) return false; // down AI never knocks
   const d = botDesperation(game, seatIdx);
   const u = cardUsefulness(game, seatIdx, card);
+  /* LAY DOWN FIRST (Kyle, 2026-12-25): laying down is the bot's main
+     goal — if this card completes the contract, the bot takes it,
+     always. No exposure math, no fat-hand refusal, no threshold: a
+     50-point joker that puts the bot down is worth more than any
+     points it might get stuck with, because a bot that isn't down
+     can't win the round at all. (Checked directly with findGroupings
+     rather than via u: cardUsefulness also returns 3 for any joker,
+     and a bare joker that completes nothing earns no free pass.) */
+  if (!s.down && !findGroupings(s.hand, currentContract(game)).length
+      && findGroupings([...s.hand, card], currentContract(game)).length) return true;
   // a fat hand is a liability: a not-down player who keeps hoarding can never
   // shed down to the contract. Only a laydown-completing card justifies a knock then.
   if (kind === 'knock' && s.hand.length >= 13 && u < 3 && !(d >= 0.6 && u >= 1.1)) return false;

@@ -178,6 +178,33 @@ function runPile(id, suit, lo, len) {
     jPlays.length > 0 && jPlays[0].cardId === 1 && botPlayValue(gJ, 0, jPlays[0]) === 50, JSON.stringify(jPlays));
 }
 
+/* ============ (g) Chelsey's catch: suits must not matter in a sets round (2026-12-24) ============ */
+{
+  // the left player once took a 9♦. In Round 1 (sets only) that must NOT
+  // protect the bot's 10♦ over its 10♠; in Round 2 (a run is in the
+  // contract) the suit signal is real and it must.
+  const hand10 = () => [C(1, 10, 'd'), C(2, 10, 's'), C(3, 5, 'c'), C(4, 5, 'h'), C(5, 5, 's')];
+  const gR1 = mkGame(hand10(), 1);
+  gR1.track.takes[1] = [REC(9, 'd')];
+  const pickR1 = chooseBotDiscard(gR1, 0);
+  check('(g) round 1: a 9♦ take does not protect the 10♦ — the two 10s tie and the first goes',
+    !!pickR1 && pickR1.id === 1, 'picked id=' + (pickR1 && pickR1.id));
+  const gR2 = mkGame(hand10(), 2);
+  gR2.track.takes[1] = [REC(9, 'd')];
+  const pickR2 = chooseBotDiscard(gR2, 0);
+  check('(g) round 2 (run in contract): the 9♦ take does protect the 10♦ — the 10♠ goes',
+    !!pickR2 && pickR2.id === 2, 'picked id=' + (pickR2 && pickR2.id));
+  // same-turn pair protection: the bot just picked the 10♦ up off the pile
+  const gProt = mkGame([C(1, 10, 's'), C(2, 10, 'd'), C(3, 8, 'c'), C(4, 8, 'd')], 1, { drawnFromPile: true, drawnId: 2 });
+  const protPick = chooseBotDiscard(gProt, 0);
+  check('(g) same-turn: after taking the 10♦ the bot sheds an 8, never the 10♠ it pairs with',
+    !!protPick && protPick.id === 3, 'picked id=' + (protPick && protPick.id));
+  const gCtl = mkGame([C(1, 10, 's'), C(2, 10, 'd'), C(3, 8, 'c'), C(4, 8, 'd')], 1);
+  const ctlPick = chooseBotDiscard(gCtl, 0);
+  check('(g) control: with no pickup this turn, a 10 is the shed (the priciest pair)',
+    !!ctlPick && ctlPick.id === 1, 'picked id=' + (ctlPick && ctlPick.id));
+}
+
 /* ============ (c) dead run plan sheds the high spade; live control keeps it ============ */
 {
   const hand = () => [C(1, 9, 's'), C(2, 10, 's'), C(3, 4, 'h'), C(4, 5, 'h'), C(5, 8, 'c')];

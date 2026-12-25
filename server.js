@@ -1201,6 +1201,18 @@ function interestOf(game, seatIdx) {
   const items = [...(game.track.takes[seatIdx] || []), ...(game.track.knockInterest[seatIdx] || [])];
   return items;
 }
+/* Does a seat's tracked interest signal real interest in `card`? Judged
+   against the CURRENT contract (Chelsey's catch, 2026-12-24): a rank
+   match only means something when the contract has a set, and a
+   suit-proximity match only when it has a run. Before this, the suit
+   term fired in every round, so in a sets round a bot would protect a
+   10♦ over a 10♠ merely because somebody once took a 9♦. */
+function interestMatches(game, interest, card) {
+  const hasSet = contractHas(game, 'set'), hasRun = contractHas(game, 'run');
+  return interest.some(it => !it.joker && (
+    (hasSet && it.rank === card.rank) ||
+    (hasRun && it.suit === card.suit && Math.abs(it.rank - card.rank) <= 2)));
+}
 function cardUsefulness(game, seatIdx, card) {
   const s = game.seats[seatIdx];
   if (card.joker) return 3;
@@ -1262,7 +1274,7 @@ function assessClaim(game, seatIdx, card, kind) {
     const leader = totals.indexOf(Math.min(...totals));
     if (leader === freeSeat) {
       const interest = interestOf(game, freeSeat);
-      const plausible = card.joker || interest.some(it => !it.joker && (it.rank === card.rank || (it.suit === card.suit && Math.abs(it.rank - card.rank) <= 2)));
+      const plausible = card.joker || interestMatches(game, interest, card);
       if (plausible) denial = 1.6;
     }
   }
@@ -1289,7 +1301,7 @@ function assessClaim(game, seatIdx, card, kind) {
       if (leader === freeSeat || f.down) {
         if (f.down) denyStrong = botGiftTo(game, card, freeSeat)
           || boardPiles(game).some(p => pilePlaysFor(card, pileView(p)).length > 0);
-        else denyStrong = interestOf(game, freeSeat).some(it => !it.joker && (it.rank === card.rank || (it.suit === card.suit && Math.abs(it.rank - card.rank) <= 2)));
+        else denyStrong = interestMatches(game, interestOf(game, freeSeat), card);
       }
     }
     if (!denyStrong && !(d >= 0.5 && u >= 0.7)) return false;
@@ -1597,11 +1609,23 @@ function chooseBotDiscard(game, seatIdx) {
   const groupingIds = new Set();
   if (grouping) grouping.forEach(g => g.cards.forEach(c => groupingIds.add(c.id)));
   const singleIds = liveSingleGroupIds(game, seatIdx, acc);
+  /* Same-turn pair protection (Chelsey's catch, 2026-12-24): a card the
+     bot just picked up off the pile was taken to build on, so its rank
+     mates are protected for this discard — the bot never takes a 10♦
+     and throws the 10♠ on the same turn. (The picked-up card itself is
+     already locked in hand by Shake-And-Bake unless a duplicate is
+     held; the protection covers that case too.) */
+  let drawnMateRank = null;
+  if (game.drawnFromPile && game.drawnId != null) {
+    const dc = s.hand.find(c => c.id === game.drawnId);
+    if (dc && !dc.joker) drawnMateRank = dc.rank;
+  }
   let best = null, bestScore = 1e9;
   for (const card of pool) {
     let keep = 0;
     if (groupingIds.has(card.id)) keep += 6; // a full legal laydown: protected at every pressure
     else if (singleIds.has(card.id)) keep += 6 * specScale; // one group of a contract is still just a plan
+    if (drawnMateRank != null && !card.joker && card.rank === drawnMateRank) keep += 6; // the mate of this turn's pile pickup (2026-12-24)
     if (card.joker) keep += 7;
     if (!card.joker && s.hand.some(c => c.id !== card.id && !c.joker && c.rank === card.rank)) {
       // pair keep — only while the set plan it feeds is still alive
@@ -1622,14 +1646,14 @@ function chooseBotDiscard(game, seatIdx) {
     let gift = 0;
     if (!card.joker) {
       if (leftSeat.down) { const piles = boardPiles(game); if (piles.some(p => pilePlaysFor(card, pileView(p)).length)) gift += 4; }
-      if (leftInterest.some(it => !it.joker && (it.rank === card.rank || (it.suit === card.suit && Math.abs(it.rank - card.rank) <= 2)))) gift += 3;
+      if (interestMatches(game, leftInterest, card)) gift += 3;
       // a smarter bot also minds the rest of the table (intelligence
       // pass, 2026-12-23): any other opponent whose tracked interest
       // matches could knock for this card — it costs them a penalty
       // card, so it weighs less than the left player's free take
       for (let oi = 0; oi < 4; oi++) {
         if (oi === seatIdx || oi === (seatIdx + 1) % 4) continue;
-        if (interestOf(game, oi).some(it => !it.joker && (it.rank === card.rank || (it.suit === card.suit && Math.abs(it.rank - card.rank) <= 2)))) gift += 1.5;
+        if (interestMatches(game, interestOf(game, oi), card)) gift += 1.5;
       }
     }
     gift *= (1 - 0.5 * d); // desperation: a bot well behind stops playing scared of the left player
@@ -1671,7 +1695,7 @@ function chooseDownBotDiscard(game, seatIdx, pool) {
   const piles = boardPiles(game);
   const playable = c => piles.some(p => pilePlaysFor(c, pileView(p)).length > 0);
   const directGift = c => !c.joker && (botGiftTo(game, c, leftIdx)
-    || leftInterest.some(it => !it.joker && (it.rank === c.rank || (it.suit === c.suit && Math.abs(it.rank - c.rank) <= 2))));
+    || interestMatches(game, leftInterest, c));
   const byPointsDesc = (a, b) => cardPoints(b) - cardPoints(a);
   const nonPlaying = pool.filter(c => !playable(c));
   if (nonPlaying.length) {

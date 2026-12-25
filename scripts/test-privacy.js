@@ -51,8 +51,8 @@ check('menu has a Privacy Policy link to /privacy', html.includes('<a href="/pri
   const setupAt = html.indexOf('id="scr-setup"');
   check('privacy link lives inside the main menu screen', menuAt >= 0 && linkAt > menuAt && linkAt < setupAt);
 }
-check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v35-smartbots'));
-check('service-worker cache bumped to bertha-shell-v36', sw.includes("const CACHE = 'bertha-shell-v36';"));
+check('client marker bumped for this build', html.includes('bertha-client: select-laydown-v36-interestfix'));
+check('service-worker cache bumped to bertha-shell-v37', sw.includes("const CACHE = 'bertha-shell-v37';"));
 
 /* ============ policy content (file) ============ */
 const mustSay = [
@@ -115,7 +115,7 @@ for (const [name, needle] of mustSay) check('policy says: ' + name, privacy.incl
     const direct = await get(port, '/privacy.html');
     check('GET /privacy.html also returns 200', direct.status === 200 && direct.body === priv.body);
     const home = await get(port, '/');
-    check('GET / returns 200 with the menu privacy link', home.status === 200 && home.body.includes('<a href="/privacy"') && home.body.includes('select-laydown-v35-smartbots'));
+    check('GET / returns 200 with the menu privacy link', home.status === 200 && home.body.includes('<a href="/privacy"') && home.body.includes('select-laydown-v36-interestfix'));
     const health = await get(port, '/healthz');
     check('GET /healthz ok', health.status === 200 && health.body === 'ok');
   } catch (e) {

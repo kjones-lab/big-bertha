@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v37-laydownfirst -->
+<!-- bertha-client: select-laydown-v38-learn -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -861,6 +861,14 @@ $('btnCloseAdmin').onclick = () => $('ovlAdmin').classList.remove('on');
 function renderAdminUsers(m) {
   window._adminUsers = m.users;
   let html = '<p><b>' + m.total + '</b> registered account' + (m.total === 1 ? '' : 's') + '.</p>';
+  if (m.learning) {
+    const L = m.learning, f = (x) => (x === null || x === undefined) ? '—' : x + '%', a = (x) => (x > 0 ? '+' : '') + x.toFixed(2);
+    html += '<p>🤖 <b>Bot learning</b> (' + L.games + ' games in): knock drift ' + a(L.knockAdj) + ', draw drift ' + a(L.drawAdj) + ', pair-keep drift ' + a(L.pairKeepAdj) + '.<br>'
+      + 'Knock for pair-makers — humans ' + f(L.human.knockPair) + ' / bots ' + f(L.bot.knockPair)
+      + ' · Take pair-makers — humans ' + f(L.human.drawPair) + ' / bots ' + f(L.bot.drawPair)
+      + ' · Break pairs — humans ' + f(L.human.pairBreak) + ' / bots ' + f(L.bot.pairBreak) + '.'
+      + (L.flags && L.flags.length ? '<br>⚠️ ' + L.flags.map(esc).join('<br>⚠️ ') : '') + '</p>';
+  }
   html += '<table class="scores"><tr><th>Screen name</th><th>Username</th><th class="n">Rank</th><th></th></tr>' +
     m.users.map(u => '<tr><td>' + esc(u.screenName) + (u.inGame ? ' <span class="badge" style="background:#1d7a3a;color:#fff;">🎮 IN GAME</span>' : '') + '</td><td>' + esc(u.username) + '</td><td class="n">' + u.rank + '</td><td class="n"><button class="btn small" onclick="adminSetRank(\'' + esc(u.username) + '\', ' + u.rank + ')">Set rank</button> <button class="btn small danger" onclick="adminDeleteUser(\'' + esc(u.username) + '\')">Delete</button></td></tr>').join('') + '</table>';
   $('adminBody').innerHTML = html;

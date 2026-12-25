@@ -56,6 +56,23 @@ function saveStore() {
   }, 250);
 }
 const USERNAME_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+/* Bot-learning persistence (2026-12-25): the LEARN state itself is
+   declared with the Bot AI below; these two only move it to disk.
+   loadLearn is CALLED at the bottom of the file, once LEARN exists. */
+const LEARN_FILE = path.join(DATA_DIR, 'learning.json');
+function loadLearn() {
+  try {
+    const d = JSON.parse(fs.readFileSync(LEARN_FILE, 'utf8'));
+    if (d && d.v === 1 && d.win && d.totals) LEARN = Object.assign(defaultLearn(), d);
+  } catch (e) { /* no file yet, or unreadable: start fresh */ }
+}
+function saveLearn() {
+  try {
+    const tmp = LEARN_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(LEARN));
+    fs.renameSync(tmp, LEARN_FILE);
+  } catch (e) { console.error('learn save failed', e.message); }
+}
 function genUsername() {
   let u;
   do { u = ''; for (let i = 0; i < 8; i++) u += USERNAME_CHARS[crypto.randomInt(USERNAME_CHARS.length)]; }
@@ -859,6 +876,7 @@ function resolveWindow(game) {
   const w = game.window;
   if (!w || w.resolved) return;
   w.resolved = true;
+  if (typeof recordKnockWindow === 'function') recordKnockWindow(game, w); // bot learning: count every eligible seat's knock decision
   // clockwise priority from the discarder
   let winner = -1;
   for (let step = 1; step <= 3; step++) {
@@ -905,7 +923,9 @@ function doDiscard(game, seatIdx, cardId) {
       || (card.joker && s.hand.some(c => c.id !== cardId && c.joker));
     if (!dup) return false;
   }
+  const handBeforeLearn = s.hand.slice(); // bot learning: the pair state this discard was chosen from
   s.hand.splice(idx, 1);
+  if (typeof recordDiscardChoice === 'function') recordDiscardChoice(game, seatIdx, handBeforeLearn, card);
   game.discardPile.push(card);
   game.lastDiscard = card;
   game.lastDiscardKind = 'discard';
@@ -957,6 +977,11 @@ function findPile(game, pileId) { return boardPiles(game).find(p => p.id === pil
 function applyDraw(game, seatIdx, source) {
   const s = game.seats[seatIdx];
   if (game.phase !== 'turn' || game.turn !== seatIdx || game.stage !== 'draw') return false;
+  // bot learning: what was on offer, and the hand it was judged against
+  const learnHandBefore = s.hand.slice();
+  let learnOffered = null;
+  if (source === 'flip') learnOffered = game.flipAvailable;
+  else if (game.liveDiscardId != null) { const t = game.discardPile[game.discardPile.length - 1]; if (t && t.id === game.liveDiscardId) learnOffered = t; }
   let card = null;
   if (source === 'flip') {
     if (!game.flipAvailable) return false;
@@ -985,6 +1010,7 @@ function applyDraw(game, seatIdx, source) {
   s.hand.push(card);
   game.drawnId = card.id;
   game.drawnFromPile = source !== 'deck'; // 'discard' and 'flip' are pile pickups
+  if (typeof recordDrawDecision === 'function') recordDrawDecision(game, seatIdx, source, learnOffered, learnHandBefore); // bot learning
   game.stage = 'act';
   if (source !== 'deck') trackTake(game, seatIdx, card);
   // NEW RULE (user, 2026-12-11): the deck is never rebuilt from the
@@ -1188,6 +1214,8 @@ function endGame(game) {
       acct.rank = Math.min(100, Math.max(0, acct.rank + (deltaByPlace[place] || 0)));
     });
     saveStore();
+    if (typeof updateLearning === 'function') updateLearning(); // bot learning: one gentle end-of-game nudge toward the human rates
+    if (typeof saveLearn === 'function') saveLearn();
   }
   broadcastRoom(game.room);
 }
@@ -1212,6 +1240,118 @@ function interestMatches(game, interest, card) {
   return interest.some(it => !it.joker && (
     (hasSet && it.rank === card.rank) ||
     (hasRun && it.suit === card.suit && Math.abs(it.rank - card.rank) <= 2)));
+}
+
+/* ---------------- Bot learning (Kyle, 2026-12-25) ----------------
+   The bots LEARN from human players, collectively and permanently:
+   public decisions humans make at knock windows, draws, and discards
+   are counted in aggregate, the same decisions are counted for bots,
+   and at the end of each completed game the knobs below are nudged —
+   GENTLY, by Kyle's order — toward the human rates. Small steps only,
+   hard bounds on total drift, and a gap too large for gentle steps is
+   flagged for Kyle's decision instead of chased. Only public
+   decisions are counted, and the knobs are global tendencies, never
+   per-game information. Tutorial games are excluded (people are
+   learning the game themselves there). Every record function is
+   wrapped so a learning bug can never break a game. */
+function newLearnCounters() { return { knockPairOpp: 0, knockPairYes: 0, drawPairOpp: 0, drawPairYes: 0, pairOpp: 0, pairYes: 0 }; }
+function defaultLearn() { return { v: 1, knockAdj: 0, drawAdj: 0, pairKeepAdj: 0, win: { human: newLearnCounters(), bot: newLearnCounters() }, totals: { human: newLearnCounters(), bot: newLearnCounters() }, flags: {}, games: 0 }; }
+let LEARN = defaultLearn();
+const LEARN_MIN_SAMPLES = 60; // per side, per knob, before that knob may move
+const LEARN_FLAG_GAP = 0.35;  // a rate gap this big is flagged for Kyle, never chased
+function learnKind(game, seatIdx) { return seatBotControlled(game.seats[seatIdx]) ? 'bot' : 'human'; }
+/* What is `card` to the holder of `hand`, in the language the knobs
+   speak? 'completes' (finishes the laydown), 'pair' (matches a rank in
+   hand), 'prox' (suit proximity), 'joker', or 'none'. */
+function classifyFor(hand, contract, card) {
+  if (card.joker) return 'joker';
+  if (!findGroupings(hand, contract).length && findGroupings([...hand, card], contract).length) return 'completes';
+  if (hand.some(c => !c.joker && c.rank === card.rank)) return 'pair';
+  if (hand.some(c => !c.joker && c.suit === card.suit && c.rank !== card.rank && Math.abs(c.rank - card.rank) <= 2)) return 'prox';
+  return 'none';
+}
+function learnBump(game, seatIdx, key, yes) {
+  const kind = learnKind(game, seatIdx);
+  for (const bag of [LEARN.win[kind], LEARN.totals[kind]]) { bag[key + 'Opp']++; if (yes) bag[key + 'Yes']++; }
+}
+/* A discard window just resolved: every eligible seat (not the
+   discarder, not the next player — they hold MINE!, and not down) had
+   a knock opportunity on the window card. Windows cut short by MINE!
+   never reach here, so only full windows are counted. */
+function recordKnockWindow(game, w) {
+  try {
+    if (game.mode === 'tutorial' || !w) return;
+    for (let step = 1; step <= 3; step++) {
+      const idx = (w.discarder + step) % 4;
+      if (idx === w.nextSeat) continue;
+      const s = game.seats[idx];
+      if (!s || s.down) continue;
+      if (classifyFor(s.hand, currentContract(game), w.card) !== 'pair') continue;
+      learnBump(game, idx, 'knockPair', w.knocks.has(idx));
+    }
+  } catch (e) { /* learning must never break a game */ }
+}
+/* A draw decision: the seat took the offered card (discard or flip)
+   or drew from the deck while an offer was live. Forced draws
+   (mustDeck, after a knock win) are not decisions and are not
+   counted. Only pair-maker offers feed the draw knob. */
+function recordDrawDecision(game, seatIdx, source, offered, handBefore) {
+  try {
+    if (game.mode === 'tutorial' || game.mustDeck || !offered) return;
+    const s = game.seats[seatIdx];
+    if (!s || s.down) return;
+    if (classifyFor(handBefore, currentContract(game), offered) !== 'pair') return;
+    learnBump(game, seatIdx, 'drawPair', source !== 'deck');
+  } catch (e) { /* learning must never break a game */ }
+}
+/* A discard by a not-down player who held at least one pair: did they
+   break a pair to make it? */
+function recordDiscardChoice(game, seatIdx, handBefore, card) {
+  try {
+    if (game.mode === 'tutorial' || card.joker) return;
+    const s = game.seats[seatIdx];
+    if (!s || s.down) return;
+    const ranks = {};
+    for (const c of handBefore) if (!c.joker) ranks[c.rank] = (ranks[c.rank] || 0) + 1;
+    if (!Object.values(ranks).some(n => n >= 2)) return; // held no pair: no decision to learn from
+    learnBump(game, seatIdx, 'pair', (ranks[card.rank] || 0) >= 2);
+  } catch (e) { /* learning must never break a game */ }
+}
+function learnRate(bag, key) { const o = bag[key + 'Opp'] || 0; return o ? (bag[key + 'Yes'] || 0) / o : null; }
+/* One knob's end-of-game nudge: a SMALL step toward the human rate,
+   only when both sides produced enough fresh samples. The step is
+   capped per game, total drift is bounded, a gap beyond
+   LEARN_FLAG_GAP is flagged rather than chased, and the knob's
+   sample window resets either way once it was judged. */
+function learnNudge(knob, key, step, bound, label) {
+  const hw = LEARN.win.human, bw = LEARN.win.bot;
+  if ((hw[key + 'Opp'] || 0) < LEARN_MIN_SAMPLES || (bw[key + 'Opp'] || 0) < LEARN_MIN_SAMPLES) return;
+  const h = learnRate(hw, key), b = learnRate(bw, key);
+  const gap = h - b;
+  if (Math.abs(gap) >= LEARN_FLAG_GAP) {
+    LEARN.flags[knob] = label + ': humans ' + Math.round(h * 100) + '% vs bots ' + Math.round(b * 100) + '% — a big gap. Gentle nudges only until Kyle weighs in.';
+  } else delete LEARN.flags[knob];
+  if (Math.abs(gap) >= 0.03) {
+    const move = Math.min(step, Math.abs(gap) * 0.1) * Math.sign(gap);
+    LEARN[knob] = Math.max(-bound, Math.min(bound, LEARN[knob] - move));
+  }
+  hw[key + 'Opp'] = 0; hw[key + 'Yes'] = 0; bw[key + 'Opp'] = 0; bw[key + 'Yes'] = 0;
+}
+function updateLearning() {
+  learnNudge('knockAdj', 'knockPair', 0.02, 0.25, 'Knock rate for pair-makers');
+  learnNudge('drawAdj', 'drawPair', 0.02, 0.15, 'Take rate for pair-makers at the draw');
+  learnNudge('pairKeepAdj', 'pair', 0.05, 0.6, 'Pair-breaking on discards');
+  LEARN.games++;
+}
+function learnSummary() {
+  const t = LEARN.totals;
+  const pct = (bag, key) => { const r = learnRate(bag, key); return r == null ? null : Math.round(r * 100); };
+  return {
+    knockAdj: LEARN.knockAdj, drawAdj: LEARN.drawAdj, pairKeepAdj: LEARN.pairKeepAdj, games: LEARN.games,
+    human: { knockPair: pct(t.human, 'knockPair'), drawPair: pct(t.human, 'drawPair'), pairBreak: pct(t.human, 'pair') },
+    bot: { knockPair: pct(t.bot, 'knockPair'), drawPair: pct(t.bot, 'drawPair'), pairBreak: pct(t.bot, 'pair') },
+    flags: Object.values(LEARN.flags),
+  };
 }
 function cardUsefulness(game, seatIdx, card) {
   const s = game.seats[seatIdx];
@@ -1320,7 +1460,7 @@ function assessClaim(game, seatIdx, card, kind) {
   let score = u * 2 + denial - exposure - burden; // no random wobble (intelligence pass, 2026-12-23): the bot plays its math, not a dice roll
   if ((kind === 'knock' || kind === 'flip') && !s.down && u >= 1.1) score += 0.5; // needs to get down: a contract-building card is worth the gamble (Kyle, 2026-12-20)
   if (kind === 'knock' && game.round >= 5 && cardPoints(card) <= 4 && s.hand.length <= 12) score += 0.7; // cheap penalty-card gamble late
-  const threshold = kind === 'knock' ? 1.6 - 0.8 * d : kind === 'flip' ? 0.9 : 0.5; // bots knock far more than they used to (was 2.1); desperation lowers the bar further
+  const threshold = kind === 'knock' ? 1.6 - 0.8 * d + LEARN.knockAdj : kind === 'flip' ? 0.9 : 0.5 + LEARN.drawAdj; // bots knock far more than they used to (was 2.1); desperation lowers the bar further; LEARN terms are the learned-from-humans drift (2026-12-25)
   return score > threshold;
 }
 function chooseBotGrouping(game, seatIdx) {
@@ -1641,7 +1781,7 @@ function chooseBotDiscard(game, seatIdx) {
       // pair keep — only while the set plan it feeds is still alive
       // (Fix 1); setPlanLive is also false in rounds whose contract has
       // no set, where a pair is not set material at all (Fix 1c)
-      if (setPlanLive(game, s.hand, card.rank, acc)) keep += 3 * specScale;
+      if (setPlanLive(game, s.hand, card.rank, acc)) keep += (3 + LEARN.pairKeepAdj) * specScale;
     }
     if (!card.joker) {
       const prox = s.hand.filter(c => c.id !== card.id && !c.joker && c.suit === card.suit && Math.abs(c.rank - card.rank) <= 2 && c.rank !== card.rank);
@@ -2307,7 +2447,7 @@ function handleMsg(conn, m) {
     const users = Object.values(store.accounts)
       .map(a => ({ username: a.username, screenName: a.screenName, rank: a.rank, inGame: accountInGame(a.username) }))
       .sort((a, b) => a.screenName.localeCompare(b.screenName));
-    send(ws, { t: 'adminUsers', total: users.length, users });
+    send(ws, { t: 'adminUsers', total: users.length, users, learning: learnSummary() });
     return;
   }
   if (m.t === 'adminLeaderboard') {
@@ -2331,7 +2471,7 @@ function handleMsg(conn, m) {
     const users = Object.values(store.accounts)
       .map(a => ({ username: a.username, screenName: a.screenName, rank: a.rank, inGame: accountInGame(a.username) }))
       .sort((a, b) => a.screenName.localeCompare(b.screenName));
-    send(ws, { t: 'adminUsers', total: users.length, users });
+    send(ws, { t: 'adminUsers', total: users.length, users, learning: learnSummary() });
     return;
   }
   if (m.t === 'adminDeleteUser') {
@@ -2386,7 +2526,7 @@ function handleMsg(conn, m) {
     const users = Object.values(store.accounts)
       .map(a => ({ username: a.username, screenName: a.screenName, rank: a.rank, inGame: accountInGame(a.username) }))
       .sort((a, b) => a.screenName.localeCompare(b.screenName));
-    send(ws, { t: 'adminUsers', total: users.length, users });
+    send(ws, { t: 'adminUsers', total: users.length, users, learning: learnSummary() });
     return;
   }
   if (m.t === 'transferCreate') {
@@ -2624,4 +2764,5 @@ function handleMsg(conn, m) {
   }
 }
 
+loadLearn(); // bot learning: restore the collective state before serving
 server.listen(PORT, () => console.log('Big Bertha listening on ' + PORT + ' (data: ' + DATA_DIR + ')'));

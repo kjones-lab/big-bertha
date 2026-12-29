@@ -8,7 +8,7 @@
    - the panel renders the server rows: gold/silver/bronze medals for
      positions 1-3, plain numbers for 4-10, with screen name, username
      and rank columns;
-   - an empty board renders "No games recorded yet.";
+   - an empty board renders "No games recorded yet this month.";
    - CLOSE returns to the main menu.
    Run: node scripts/geometry-leaderboard.js  (exit 1 on any failure) */
 'use strict';
@@ -130,8 +130,8 @@ const ROWS = [
     text: document.getElementById('leaderboardBody').textContent.trim(),
     tables: document.querySelectorAll('#leaderboardBody table').length,
   }));
-  check('an empty board shows "No games recorded yet." with no table',
-    empty.on && empty.text === 'No games recorded yet.' && empty.tables === 0, empty.text);
+  check('an empty board shows "No games recorded yet this month." with no table',
+    empty.on && empty.text === 'No games recorded yet this month.' && empty.tables === 0, empty.text);
   await page.click('#btnCloseLeaderboard');
 
   /* ===== the ADMIN leaderboard: separate button, separate panel ===== */

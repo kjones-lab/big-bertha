@@ -185,14 +185,21 @@ check('reconnect alone does not reclaim: no reclaim call in either rejoin path',
    normally. */
 {
   const freshStats = () => ({ games: 0, first: 0, second: 0, third: 0, fourth: 0, lifetimePoints: 0, lowestGame: null, highestGame: null, highestRound: null, jokersUsed: 0 });
-  const mkAcct = rank => ({ username: 'U', rank, stats: { single: freshStats(), multi: freshStats() } });
+  const boiseMonthKey = () => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Boise', year: 'numeric', month: '2-digit' }).formatToParts(new Date()); return p.find(x => x.type === 'year').value + '-' + p.find(x => x.type === 'month').value; };
+  const mkAcct = rank => ({ username: 'U', rank, stats: { single: freshStats(), multi: freshStats() }, monthly: freshStats(), monthKey: boiseMonthKey() });
   const runEnd = (acct, seatFlags) => {
     const store = { accounts: { U: acct } };
     const seat = Object.assign({ acct: 'U', isBot: false, quit: false, booted: false, penaltyApplied: false, substituted: false, connected: true, total: 5, roundScores: [0, 0, 0, 0, 0, 0, 0], jokersUsed: 0 }, seatFlags);
     const game = { mode: 'multi', room: {}, seats: [seat, { acct: null }, { acct: null }, { acct: null }], timers: [] };
-    const endGame = new Function('store', 'saveStore', 'broadcastRoom', 'clearGameTimers', 'clearAwayTimers', 'placementMap',
+    // endGame records through the REAL applyGameStats/ensureMonthly
+    // (monthly leaderboard, 2026-12-28): extract and inject them too.
+    const newStats = new Function(fnBody(serverSrc, 'function newStats', 'newStats') + '\nreturn newStats;')();
+    const currentMonthKey = new Function(fnBody(serverSrc, 'function currentMonthKey', 'currentMonthKey') + '\nreturn currentMonthKey;')();
+    const ensureMonthly = new Function('newStats', 'currentMonthKey', fnBody(serverSrc, 'function ensureMonthly', 'ensureMonthly') + '\nreturn ensureMonthly;')(newStats, currentMonthKey);
+    const applyGameStats = new Function(fnBody(serverSrc, 'function applyGameStats', 'applyGameStats') + '\nreturn applyGameStats;')();
+    const endGame = new Function('store', 'saveStore', 'broadcastRoom', 'clearGameTimers', 'clearAwayTimers', 'placementMap', 'applyGameStats', 'ensureMonthly',
       fnBody(serverSrc, 'function endGame', 'endGame') + '\nreturn endGame;')(
-      store, () => {}, () => {}, () => {}, () => {}, () => [1, 2, 3, 4]);
+      store, () => {}, () => {}, () => {}, () => {}, () => [1, 2, 3, 4], applyGameStats, ensureMonthly);
     endGame(game);
     return acct;
   };

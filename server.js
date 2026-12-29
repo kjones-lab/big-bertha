@@ -85,7 +85,7 @@ function newStats() {
 function createAccount(screenName) {
   const username = genUsername();
   const token = crypto.randomBytes(24).toString('hex');
-  const acct = { username, token, screenName: screenName || 'Player', rank: 0, createdAt: Date.now(), stats: { single: newStats(), multi: newStats() } };
+  const acct = { username, token, screenName: screenName || 'Player', rank: 0, createdAt: Date.now(), stats: { single: newStats(), multi: newStats() }, monthly: newStats(), monthKey: currentMonthKey() };
   store.accounts[username] = acct;
   store.tokens[token] = username;
   saveStore();
@@ -113,12 +113,12 @@ function isAdmin(acct) { return !!ADMIN_USERNAME && !!acct && acct.username === 
    order is always stable and reproducible. Only the four display
    fields ever leave the server. */
 function leaderboardSorted() {
-  const sum = (a, k) => ((a.stats && a.stats.single && a.stats.single[k]) || 0) + ((a.stats && a.stats.multi && a.stats.multi[k]) || 0);
+  const mk = currentMonthKey();
   return Object.values(store.accounts)
-    .map(a => ({
+    .map(a => { const m = ensureMonthly(a, mk); return {
       username: a.username, screenName: a.screenName, rank: a.rank, createdAt: a.createdAt || 0,
-      games: sum(a, 'games'), first: sum(a, 'first'), second: sum(a, 'second'), points: sum(a, 'lifetimePoints'),
-    }))
+      games: m.games, first: m.first, second: m.second, points: m.lifetimePoints,
+    }; })
     .filter(r => r.games > 0)
     .sort((x, y) => (y.rank - x.rank) || (y.first - x.first) || (y.second - x.second) ||
       (x.points - y.points) || (y.games - x.games) || (x.createdAt - y.createdAt));
@@ -1175,6 +1175,45 @@ function placementMap(game) {
   const totals = game.seats.map(s => s.total);
   return totals.map(t => 1 + totals.filter(x => x < t).length);
 }
+/* ---------------- Monthly leaderboard reset (Kyle, 2026-12-28) ----
+   On the 1st of every month at midnight — America/Boise, Kyle's
+   midnight — every account's rank goes back to 0 and the monthly
+   tally the leaderboards sort by starts fresh. Lifetime records (the
+   Records page) are NOT touched. The reset is driven by a month key,
+   not a timer alone, so it lands even if the server was asleep or
+   mid-deploy at midnight: the first check after the month turns
+   performs it, and a per-account lazy check covers the rest. */
+function currentMonthKey(now) {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Boise', year: 'numeric', month: '2-digit' }).formatToParts(now || new Date());
+  return parts.find(p => p.type === 'year').value + '-' + parts.find(p => p.type === 'month').value;
+}
+function ensureMonthly(acct, mk) {
+  mk = mk || currentMonthKey();
+  if (!acct.monthly || acct.monthKey !== mk) { acct.monthly = newStats(); acct.monthKey = mk; }
+  return acct.monthly;
+}
+function monthlyResetIfDue() {
+  const mk = currentMonthKey();
+  if (!store.leaderboardMonth) { store.leaderboardMonth = mk; saveStore(); return false; } // first ever run: adopt the current month, reset nothing
+  if (store.leaderboardMonth === mk) return false;
+  for (const acct of Object.values(store.accounts)) { acct.rank = 0; acct.monthly = newStats(); acct.monthKey = mk; }
+  store.leaderboardMonth = mk;
+  saveStore();
+  console.log('Monthly leaderboard reset performed for ' + mk + ' — all ranks back to 0');
+  return true;
+}
+/* One finished game into a stats bucket (used for BOTH the lifetime
+   bucket and the monthly bucket, so the two can never drift apart). */
+function applyGameStats(st, place, total, roundScores, jokersUsed) {
+  st.games++;
+  if (place === 1) st.first++; else if (place === 2) st.second++; else if (place === 3) st.third++; else st.fourth++;
+  st.lifetimePoints += total;
+  st.lowestGame = st.lowestGame === null ? total : Math.min(st.lowestGame, total);
+  st.highestGame = st.highestGame === null ? total : Math.max(st.highestGame, total);
+  const bestRound = Math.max(...roundScores.map(x => x || 0));
+  st.highestRound = st.highestRound === null ? bestRound : Math.max(st.highestRound, bestRound);
+  st.jokersUsed += jokersUsed;
+}
 function endGame(game) {
   clearGameTimers(game);
   // the inactivity clocks belonged to this game: a pending boot must
@@ -1201,16 +1240,9 @@ function endGame(game) {
         s.penaltyApplied = true;
         return;
       }
-      const st = acct.stats[modeKey];
-      st.games++;
       const place = places[i];
-      if (place === 1) st.first++; else if (place === 2) st.second++; else if (place === 3) st.third++; else st.fourth++;
-      st.lifetimePoints += s.total;
-      st.lowestGame = st.lowestGame === null ? s.total : Math.min(st.lowestGame, s.total);
-      st.highestGame = st.highestGame === null ? s.total : Math.max(st.highestGame, s.total);
-      const bestRound = Math.max(...s.roundScores.map(x => x || 0));
-      st.highestRound = st.highestRound === null ? bestRound : Math.max(st.highestRound, bestRound);
-      st.jokersUsed += s.jokersUsed;
+      applyGameStats(acct.stats[modeKey], place, s.total, s.roundScores, s.jokersUsed); // lifetime records
+      applyGameStats(ensureMonthly(acct), place, s.total, s.roundScores, s.jokersUsed); // this month's leaderboard tally
       acct.rank = Math.min(100, Math.max(0, acct.rank + (deltaByPlace[place] || 0)));
     });
     saveStore();
@@ -2765,4 +2797,7 @@ function handleMsg(conn, m) {
 }
 
 loadLearn(); // bot learning: restore the collective state before serving
+monthlyResetIfDue(); // monthly leaderboard: catch a month boundary crossed while the server was down
+const lbTimer = setInterval(monthlyResetIfDue, 10 * 60 * 1000); // check for the 1st-of-month midnight rollover
+if (lbTimer.unref) lbTimer.unref();
 server.listen(PORT, () => console.log('Big Bertha listening on ' + PORT + ' (data: ' + DATA_DIR + ')'));

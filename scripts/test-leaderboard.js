@@ -43,7 +43,7 @@ check('rows expose only pos/screenName/username/rank',
   serverSrc.includes(".map((r, i) => ({ pos: i + 1, screenName: r.screenName, username: r.username, rank: r.rank }))"));
 check('client has the LEADERBOARD menu button', htmlSrc.includes('id="btnLeaderboard"') && htmlSrc.includes('🏆 LEADERBOARD'));
 check('client renders the leaderboard response', htmlSrc.includes("if (m.t === 'leaderboard') { renderLeaderboard(m); }"));
-check('client has the empty-state line', htmlSrc.includes('No games recorded yet.'));
+check('client has the empty-state line', htmlSrc.includes('No games recorded yet this month.'));
 /* ---- admin leaderboard source assertions ---- */
 check('server computes the admin board in adminLeaderboardRows()', serverSrc.includes('function adminLeaderboardRows()'));
 check('admin leaderboard is gated by the same isAdmin check as the users list',
@@ -100,7 +100,15 @@ function seedStore(accounts) {
   return store;
 }
 function mkAcct(username, screenName, rank, single, multi, createdAt) {
-  return { username, screenName, token: 'tok-' + username, rank, createdAt, stats: { single, multi } };
+  // Since the 2026-12-28 monthly reset, the leaderboards sort by the
+  // MONTHLY tally — seed it as the sum of the two lifetime buckets
+  // (these fixture accounts "played this month") with the current
+  // Boise month key, exactly as endGame would have recorded them.
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Boise', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
+  const monthKey = parts.find(p => p.type === 'year').value + '-' + parts.find(p => p.type === 'month').value;
+  const monthly = { games: 0, first: 0, second: 0, third: 0, fourth: 0, lifetimePoints: 0, lowestGame: null, highestGame: null, highestRound: null, jokersUsed: 0 };
+  for (const b of [single, multi]) for (const k of ['games', 'first', 'second', 'third', 'fourth', 'lifetimePoints', 'jokersUsed']) monthly[k] += (b && b[k]) || 0;
+  return { username, screenName, token: 'tok-' + username, rank, createdAt, stats: { single, multi }, monthly, monthKey };
 }
 async function runScenario(accounts, fn, label, extraEnv) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bertha-lb-'));

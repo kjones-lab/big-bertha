@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Big Bertha</title>
-<!-- bertha-client: select-laydown-v38-learn -->
+<!-- bertha-client: select-laydown-v39-monthlyreset -->
 <meta name="theme-color" content="#3a2718">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -823,11 +823,12 @@ function renderLeaderboard(m) {
   const rows = m.rows || [];
   let html;
   if (!rows.length) {
-    html = '<p>No games recorded yet.</p>';
+    html = '<p>No games recorded yet this month.</p>';
   } else {
     const medal = p => ['🥇', '🥈', '🥉'][p - 1] || String(p);
     html = '<table class="scores"><tr><th class="n">#</th><th>Screen name</th><th>Username</th><th class="n">Rank</th></tr>' +
-      rows.map(r => '<tr><td class="n">' + medal(r.pos) + '</td><td>' + esc(r.screenName) + '</td><td>' + esc(r.username) + '</td><td class="n">' + r.rank + '</td></tr>').join('') + '</table>';
+      rows.map(r => '<tr><td class="n">' + medal(r.pos) + '</td><td>' + esc(r.screenName) + '</td><td>' + esc(r.username) + '</td><td class="n">' + r.rank + '</td></tr>').join('') + '</table>'
+      + '<p>Ranks reset to zero on the 1st of each month.</p>';
   }
   $('leaderboardBody').innerHTML = html;
   $('ovlLeaderboard').classList.add('on');

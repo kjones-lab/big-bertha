@@ -31,7 +31,7 @@ const prelude = `
   function saveStore() { saveCount++; }
 `;
 const api = new Function(prelude + statsBlock + lbBlock + resetBlock + `
-  return { currentMonthKey, ensureMonthly, monthlyResetIfDue, applyGameStats, leaderboardSorted,
+  return { currentMonthKey, ensureMonthly, monthlyResetIfDue, applyGameStats, leaderboardSorted, monthlyBackfillOnce, combinedStats,
            setStore: (s) => { store = s; }, getStore: () => store, saves: () => saveCount };
 `)();
 const { currentMonthKey, ensureMonthly, monthlyResetIfDue, applyGameStats, leaderboardSorted } = api;
@@ -104,6 +104,23 @@ const mkAcct = (username, rank, lifetime, monthly, monthKey) => ({ username, scr
   const rows = leaderboardSorted();
   check('board: a player with no games THIS month is not listed, whatever their lifetime says', rows.length === 1 && rows[0].username === 'HOT', JSON.stringify(rows.map(r => r.username)));
   check('board: the listed row carries this month\'s numbers', rows[0].games === 2 && rows[0].first === 1 && rows[0].points === 100);
+}
+
+/* ---- the one-time December backfill (v39 migration fix) ---- */
+{
+  const life = { username: 'OLD', screenName: 'OLD', token: 't-OLD', rank: 33, createdAt: 1000,
+    stats: { single: playedStats(11, 5, 400), multi: playedStats(4, 1, 150) } };
+  api.setStore({ accounts: { OLD: life }, tokens: {}, leaderboardMonth: currentMonthKey() });
+  api.monthlyBackfillOnce();
+  check('backfill: monthly seeded from single+multi lifetime', life.monthly.games === 15 && life.monthly.first === 6 && life.monthly.lifetimePoints === 550, JSON.stringify(life.monthly));
+  check('backfill: month key and one-time flag set', life.monthKey === '2026-12' && api.getStore().monthlyBackfillV1 === true);
+  check('backfill: rank untouched (the reset did NOT fire early)', life.rank === 33);
+  life.monthly.games = 99;
+  api.monthlyBackfillOnce();
+  check('backfill: runs exactly once', life.monthly.games === 99);
+  life.monthly = playedStats(15, 6, 550); // restore sane numbers for the board check
+  const rows = leaderboardSorted();
+  check('backfill: the account is back on the board', rows.length === 1 && rows[0].username === 'OLD' && rows[0].rank === 33, JSON.stringify(rows));
 }
 
 console.log(failures ? failures + ' FAILURE(S)' : 'ALL CHECKS PASSED');

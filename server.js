@@ -1202,6 +1202,36 @@ function monthlyResetIfDue() {
   console.log('Monthly leaderboard reset performed for ' + mk + ' — all ranks back to 0');
   return true;
 }
+/* The lifetime buckets summed into one stats bucket. */
+function combinedStats(acct) {
+  const out = newStats();
+  for (const b of [acct.stats && acct.stats.single, acct.stats && acct.stats.multi]) {
+    if (!b) continue;
+    out.games += b.games || 0; out.first += b.first || 0; out.second += b.second || 0; out.third += b.third || 0; out.fourth += b.fourth || 0;
+    out.lifetimePoints += b.lifetimePoints || 0; out.jokersUsed += b.jokersUsed || 0;
+    if (b.lowestGame != null) out.lowestGame = out.lowestGame === null ? b.lowestGame : Math.min(out.lowestGame, b.lowestGame);
+    if (b.highestGame != null) out.highestGame = out.highestGame === null ? b.highestGame : Math.max(out.highestGame, b.highestGame);
+    if (b.highestRound != null) out.highestRound = out.highestRound === null ? b.highestRound : Math.max(out.highestRound, b.highestRound);
+  }
+  return out;
+}
+/* One-time migration (2026-12-28): the monthly tally only exists from
+   v39 onward, so on its first boot every existing account's December
+   board was empty — the board read the new monthly bucket, which had
+   never heard of December's earlier games. The game launched in
+   December 2026, so for this one month lifetime == monthly: seed each
+   account's monthly bucket from its lifetime record. Gated to the
+   launch month and run exactly once; later months start clean via
+   the reset above and never pass through here. */
+function monthlyBackfillOnce() {
+  if (store.monthlyBackfillV1) return;
+  store.monthlyBackfillV1 = true;
+  if (currentMonthKey() === '2026-12') {
+    for (const acct of Object.values(store.accounts)) { acct.monthly = combinedStats(acct); acct.monthKey = '2026-12'; }
+    console.log('Monthly leaderboard backfilled from lifetime records for 2026-12');
+  }
+  saveStore();
+}
 /* One finished game into a stats bucket (used for BOTH the lifetime
    bucket and the monthly bucket, so the two can never drift apart). */
 function applyGameStats(st, place, total, roundScores, jokersUsed) {
@@ -2797,6 +2827,7 @@ function handleMsg(conn, m) {
 }
 
 loadLearn(); // bot learning: restore the collective state before serving
+monthlyBackfillOnce(); // one-time: seed December 2026's monthly tallies from lifetime records (v39 migration)
 monthlyResetIfDue(); // monthly leaderboard: catch a month boundary crossed while the server was down
 const lbTimer = setInterval(monthlyResetIfDue, 10 * 60 * 1000); // check for the 1st-of-month midnight rollover
 if (lbTimer.unref) lbTimer.unref();

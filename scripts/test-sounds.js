@@ -198,8 +198,8 @@ function sig(env) {
   check('no external audio anywhere (no files, no Audio element)', !/\.(mp3|wav|ogg|m4a)/.test(html) && !html.includes('new Audio('));
   check("persistence key is 'bertha_sounds'", html.includes("localStorage.getItem('bertha_sounds')") && html.includes("localStorage.setItem('bertha_sounds'"));
   check('the AudioContext is primed on a user gesture (iOS unlock)', html.includes("window.addEventListener('pointerdown', bbPrimeAudio, true)"));
-  check('client marker bumped', html.includes('bertha-client: select-laydown-v39-monthlyreset'));
-  check('service-worker cache bumped to bertha-shell-v40', sw.includes("const CACHE = 'bertha-shell-v40';"));
+  check('client marker bumped', html.includes('bertha-client: select-laydown-v40-backfill'));
+  check('service-worker cache bumped to bertha-shell-v41', sw.includes("const CACHE = 'bertha-shell-v41';"));
 }
 
 console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nALL SOUND CHECKS PASSED');
